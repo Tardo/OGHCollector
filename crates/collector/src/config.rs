@@ -260,6 +260,30 @@ pub fn load_jobs(path: &str) -> Result<Vec<Vec<String>>, String> {
     Ok(jobs)
 }
 
+/// What `oghcollector --workspaces` writes, from `load_jobs`' arg lists: per source, its org,
+/// repo (`None` = all of the org's) and workspaces (empty = all). Org sources come first so a
+/// repo source (`OCA/web`), the more specific one, wins.
+pub fn workspace_assignments(jobs: &[Vec<String>]) -> Vec<(String, Option<String>, Vec<String>)> {
+    let mut out: Vec<(String, Option<String>, Vec<String>)> = jobs
+        .iter()
+        .map(|job| {
+            let source = job[0].split(':').next().unwrap_or_default();
+            let (org, repo) = match source.split_once('/') {
+                Some((org, repo)) => (org.to_string(), Some(repo.to_string())),
+                None => (source.to_string(), None),
+            };
+            let ws = match job[3].as_str() {
+                ALL_WORKSPACES => Vec::new(),
+                ws => ws.split(',').map(str::to_string).collect(),
+            };
+            (org, repo, ws)
+        })
+        .collect();
+    out.sort_by_key(|(_, repo, _)| repo.is_some());
+    out.dedup();
+    out
+}
+
 /// A nonempty Docker secret `/run/secrets/<file>`, else the env var, trimmed.
 pub fn read_secret(file: &str, env_var: &str) -> Option<String> {
     let secret = fs::read_to_string(format!("/run/secrets/{file}")).unwrap_or_default();
@@ -521,6 +545,29 @@ mod tests {
             job("OCA", &[&old_versions[..], &new_versions[..]].concat()),
         ];
         assert_eq!(super::load_jobs(path).unwrap(), expected);
+    }
+
+    #[test]
+    fn workspace_assignments_put_repo_sources_last() {
+        let job = |origin: &str, ws: &str| [origin, "18.0", "GH", ws].map(str::to_string).to_vec();
+        let jobs = [
+            job("OCA/web", "b"),
+            job("odoo/odoo:/addons", "a"),
+            job("odoo/odoo:/odoo/addons", "a"),
+            job("OCA", "all"),
+        ];
+        let out = |org: &str, repo: Option<&str>, ws: &[&str]| {
+            let ws = ws.iter().map(|w| w.to_string()).collect();
+            (org.to_string(), repo.map(str::to_string), ws)
+        };
+        assert_eq!(
+            super::workspace_assignments(&jobs),
+            [
+                out("OCA", None, &[]),
+                out("OCA", Some("web"), &["b"]),
+                out("odoo", Some("odoo"), &["a"]),
+            ]
+        );
     }
 
     #[test]

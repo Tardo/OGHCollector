@@ -96,6 +96,22 @@ pub fn search_by_name(conn: &mut SqliteConnection, name_substr: &str) -> Vec<Rep
     .expect("DB error in gh_repository::search_by_name")
 }
 
+/// Ids of the stored repositories of `org`, or only its `repo`.
+pub fn ids_of(conn: &mut SqliteConnection, org: &str, repo: Option<&str>) -> QueryResult<Vec<i64>> {
+    use crate::schema::gh_organization;
+    let mut query = gh_repository::table
+        .inner_join(
+            gh_organization::table.on(gh_organization::id.eq(gh_repository::gh_organization_id)),
+        )
+        .filter(gh_organization::name.eq(org))
+        .select(gh_repository::id)
+        .into_boxed();
+    if let Some(repo) = repo {
+        query = query.filter(gh_repository::name.eq(repo));
+    }
+    query.load(conn)
+}
+
 pub fn add(conn: &mut SqliteConnection, gh_org_id: &i64, name: &str) -> QueryResult<Model> {
     let create_date = get_sqlite_utc_now();
     let inserted = diesel::insert_into(gh_repository::table)

@@ -389,23 +389,58 @@ fn run_config(path: &str, check: bool) {
     log::info!("All done. Bye!");
 }
 
+/// `oghcollector [--config <file>] --workspaces`: writes the config's `workspaces:` onto the
+/// repositories already stored, without fetching or analyzing anything (a normal run writes them
+/// too, but only after fetching every repository of every version).
+fn sync_workspaces(path: &str) {
+    let jobs = config::load_jobs(path).unwrap_or_else(|err| {
+        eprintln!("{err}");
+        std::process::exit(2);
+    });
+    let mut conn = open_db().get().unwrap();
+    for (org, repo, workspaces) in config::workspace_assignments(&jobs) {
+        let source = repo.as_ref().map_or(org.clone(), |r| format!("{org}/{r}"));
+        let ids = match models::gh_repository::ids_of(&mut conn, &org, repo.as_deref()) {
+            Ok(ids) => ids,
+            Err(err) => {
+                log::error!("{source}: can't list its repositories: {err}");
+                continue;
+            }
+        };
+        for id in &ids {
+            if let Err(err) = models::gh_repository_workspace::set(&mut conn, id, &workspaces) {
+                log::error!("{source}: can't set the workspaces of repository {id}: {err}");
+            }
+        }
+        let shown = match workspaces.is_empty() {
+            true => config::ALL_WORKSPACES.to_string(),
+            false => workspaces.join(","),
+        };
+        log::info!("{source}: {} repositories -> {shown}", ids.len());
+    }
+    if LOGGED_ERRORS.load(Ordering::Relaxed) > 0 {
+        std::process::exit(1);
+    }
+}
+
 #[tokio::main]
 async fn main() {
     init_logging();
     let args: Vec<String> = env::args().collect();
     let usage = || -> ! {
         eprintln!(
-            "Usage: oghcollector [--config <file>] [--check|--listen]\n       oghcollector --embeddings\n       oghcollector <source>[:<paths>] <version>[,<version>...] [<git> [<workspaces>|all [migration|full [<workflows>|-]]]]"
+            "Usage: oghcollector [--config <file>] [--check|--listen|--workspaces]\n       oghcollector --embeddings\n       oghcollector <source>[:<paths>] <version>[,<version>...] [<git> [<workspaces>|all [migration|full [<workflows>|-]]]]"
         );
         std::process::exit(2);
     };
     if args.len() == 1 || args[1].starts_with("--") {
-        let (mut path, mut check, mut listen) = ("collector", false, false);
+        let (mut path, mut check, mut listen, mut workspaces) = ("collector", false, false, false);
         let mut flags = args[1..].iter();
         while let Some(flag) = flags.next() {
             match flag.as_str() {
                 "--check" => check = true,
                 "--listen" => listen = true,
+                "--workspaces" => workspaces = true,
                 "--config" => path = flags.next().unwrap_or_else(|| usage()),
                 // Only the embeddings pass: what `listen` runs after its jobs.
                 "--embeddings" => {
@@ -417,6 +452,9 @@ async fn main() {
         let _ = CONFIG_PATH.set(path.to_string());
         if listen {
             return listen::run(path).await;
+        }
+        if workspaces {
+            return sync_workspaces(path);
         }
         return run_config(path, check);
     }

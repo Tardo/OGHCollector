@@ -151,7 +151,8 @@
                     <span class="app-search-trigger-label">{{ "Search modules, committers…"|t }}</span>
                     <kbd>{{ "Ctrl K"|t }}</kbd>
                 </button>
-                {% if WORKSPACES %}
+                {# Under auth the list always holds default_workspace: alone it's no choice. #}
+                {% if WORKSPACES|length > (1 if AUTH_ENABLED else 0) %}
                 <mirlo-workspace-select>
                 <select class="form-select form-select-sm w-auto" id="workspace-select" aria-label="{{ "Workspace"|t }}" title="{{ "Workspace: only list its repositories"|t }}">
                     {% if not AUTH_ENABLED %}<option value="">{{ "All workspaces"|t }}</option>{% endif %}

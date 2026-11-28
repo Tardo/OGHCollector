@@ -6,6 +6,7 @@
 docker compose exec -T collector oghcollector                      # every source in collector.yaml
 docker compose exec -T collector oghcollector --config <file>      # every source in another config file
 docker compose exec -T collector oghcollector --check              # validate the config, print its jobs
+docker compose exec -T collector oghcollector --workspaces         # apply collector.yaml's workspaces to stored repos, no fetch
 docker compose exec -T collector oghcollector <origin> <version> [git_type]  # a single source/version
 ```
 
@@ -66,7 +67,9 @@ sources:
     pull_requests: full             # every PR/MR analyzed (default: migration, see below)
 ```
 
-`workspaces` groups repositories in the portal, see [Workspaces](auth.md).
+`workspaces` groups repositories in the portal, see [Workspaces](auth.md). Every run rewrites them on the repositories it
+collects; after changing them, `oghcollector --workspaces` applies them to the stored repositories at
+once (no fetch, no analysis; the server shows them after its `cache_ttl`).
 
 Folders are relative to each repository root (a leading `/` is optional, `""` or `.` is the root).
 A repository whose layout changed between versions (OpenERP's `openerp/addons` vs Odoo's
