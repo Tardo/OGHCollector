@@ -22,7 +22,7 @@
         Read-only{% if MCP_KEY %}; <a href="#mcp-key">you need your API key</a>{% else %}, no API key of its own (<a href="#mcp-auth">behind a proxy with auth? see below</a>){% endif %}.
     </p>
     <div class="page-header-actions">
-        <a class="btn btn-sm btn-outline-secondary" href="/api">Plain HTTP? See the REST API</a>
+        {% if API_ENABLED %}<a class="btn btn-sm btn-outline-secondary" href="/api">Plain HTTP? See the REST API</a>{% endif %}
     </div>
 </header>
 

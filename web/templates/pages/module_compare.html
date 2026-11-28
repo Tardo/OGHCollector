@@ -162,7 +162,7 @@
     </div>
     {% endif %}
 </div>
-<p class="small text-body-secondary mt-3">{{ "Static analysis of each version's latest snapshot: migration notes for the target version are on the"|t }} <a href="/module/{{ org | urlencode }}/{{ technical_name | urlencode }}">{{ "module page"|t }}</a>{{ ". Also available as JSON:"|t }} <a href="/v1/compare/{{ technical_name | urlencode }}?from={{ from_version | urlencode }}&amp;to={{ to_version | urlencode }}&amp;org={{ org | urlencode }}"><code>/v1/compare/{{ technical_name }}</code></a>.</p>
+<p class="small text-body-secondary mt-3">{{ "Static analysis of each version's latest snapshot: migration notes for the target version are on the"|t }} <a href="/module/{{ org | urlencode }}/{{ technical_name | urlencode }}">{{ "module page"|t }}</a>{% if API_ENABLED %}{{ ". Also available as JSON:"|t }} <a href="/v1/compare/{{ technical_name | urlencode }}?from={{ from_version | urlencode }}&amp;to={{ to_version | urlencode }}&amp;org={{ org | urlencode }}"><code>/v1/compare/{{ technical_name }}</code></a>{% endif %}.</p>
 {% endif %}
 {% endif %}
 {% endblock %}

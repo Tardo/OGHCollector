@@ -546,6 +546,12 @@ pub struct AddonRow {
     pub repo_version: Option<String>,
     #[diesel(sql_type = Integer)]
     pub in_next: i32,
+    /// Static-analysis security findings of the collected module's current snapshot:
+    /// grave (`error`) and minor (`warning`).
+    #[diesel(sql_type = Integer)]
+    pub sec_errors: i32,
+    #[diesel(sql_type = Integer)]
+    pub sec_warnings: i32,
 }
 
 /// Whether any repository called `repo` has modules collected at `version_odoo`.
@@ -583,7 +589,15 @@ pub fn addons(
                         WHERE m.technical_name = a.technical_name AND m.version_odoo = ?3)
                 OR EXISTS (SELECT 1 FROM openupgrade_rename u
                            WHERE u.old_name = a.technical_name
-                           AND u.version_odoo > a.version_odoo AND u.version_odoo <= ?3)) END) AS in_next
+                           AND u.version_odoo > a.version_odoo AND u.version_odoo <= ?3)) END) AS in_next,
+            (SELECT COUNT(*) FROM module_security_warning w
+             JOIN module_version mv ON mv.id = w.module_version_id
+             WHERE w.module_id = m.id AND mv.version_module = m.version_module
+             AND w.severity = 'error') AS sec_errors,
+            (SELECT COUNT(*) FROM module_security_warning w
+             JOIN module_version mv ON mv.id = w.module_version_id
+             WHERE w.module_id = m.id AND mv.version_module = m.version_module
+             AND w.severity = 'warning') AS sec_warnings
          FROM (SELECT a.*,
                 CASE WHEN a.repo = 'private' THEN
                     (SELECT m.id FROM module m WHERE m.gh_repository_id = a.gh_repository_id

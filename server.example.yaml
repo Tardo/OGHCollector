@@ -7,6 +7,9 @@ port: 8080
 # Needs the embedding model (~800MB in memory, downloaded on first use).
 semantic_search_enabled: false
 
+# The REST API (/v1 and the /api page), on by default; off also turns off semantic search.
+# api_enabled: false
+
 # Optional pages, all off by default. The last three expose or probe private data:
 # enable them only behind access control.
 # mcp_info_enabled: true

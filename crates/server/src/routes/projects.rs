@@ -56,6 +56,106 @@ fn answer(row: &Row, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// An addon as the instance checks see it: (technical name, the repository manifest's version).
+type AddonVersion<'a> = (&'a str, Option<&'a str>);
+
+/// Declared in addons.yaml by name, yet absent from what an instance really has installed
+/// (nothing when the instance answered no modules).
+fn not_installed(env: &doodba_project::Instance, addons: &[AddonVersion]) -> Vec<String> {
+    if env.modules.is_empty() {
+        return Vec::new();
+    }
+    let installed: std::collections::HashSet<&str> =
+        env.modules.iter().map(|m| m.name.as_str()).collect();
+    let mut missing: Vec<String> = addons
+        .iter()
+        .filter(|(name, _)| *name != "*" && !installed.contains(name))
+        .map(|(name, _)| name.to_string())
+        .collect();
+    missing.dedup();
+    missing
+}
+
+/// Installed at another version than the repository's manifest: (module, installed, repo).
+fn version_drift(
+    env: &doodba_project::Instance,
+    addons: &[AddonVersion],
+    serie: &str,
+) -> Vec<(String, String, String)> {
+    env.modules
+        .iter()
+        .filter_map(|m| {
+            let installed = m.version.as_deref()?;
+            let repo = addons.iter().find(|(name, _)| *name == m.name)?.1?;
+            let repo = adapt_version(serie, repo);
+            (installed != repo).then(|| (m.name.clone(), installed.to_string(), repo))
+        })
+        .collect()
+}
+
+/// One instance of a project in the fleet table: what the project page would flag on it.
+#[derive(Serialize, Clone)]
+struct InstanceHealth {
+    env: &'static str,
+    url: String,
+    error: Option<String>,
+    not_installed: usize,
+    drift: usize,
+    /// Modules in another state than `installed` (`to upgrade`, `to remove`...).
+    pending: usize,
+}
+
+impl InstanceHealth {
+    fn new(
+        env: &'static str,
+        inst: &doodba_project::Instance,
+        addons: &[AddonVersion],
+        serie: &str,
+    ) -> Self {
+        InstanceHealth {
+            env,
+            url: inst.url.clone(),
+            error: inst.error.clone(),
+            not_installed: not_installed(inst, addons).len(),
+            drift: version_drift(inst, addons, serie).len(),
+            pending: inst
+                .modules
+                .iter()
+                .filter(|m| m.state != "installed")
+                .count(),
+        }
+    }
+
+    /// Not installed doesn't count: addons.yaml usually enables more than gets installed, it
+    /// would flag nearly every instance.
+    fn ok(&self) -> bool {
+        self.error.is_none() && self.drift + self.pending == 0
+    }
+
+    /// "Production: 3 not installed, 1 at another version", for the queue.
+    fn describe(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(e) = &self.error {
+            parts.push(format!("last query failed ({e})"));
+        }
+        if self.drift > 0 {
+            parts.push(format!(
+                "{} at another version than the repository",
+                self.drift
+            ));
+        }
+        if self.pending > 0 {
+            parts.push(format!("{} pending upgrade or removal", self.pending));
+        }
+        let label = if self.env == "prod" {
+            "Production"
+        } else {
+            "Demo"
+        };
+        format!("{label} instance: {}", parts.join(", "))
+    }
+}
+
 fn day(date: Option<&str>) -> Option<String> {
     date.map(|d| d.chars().take(10).collect())
 }
@@ -83,6 +183,8 @@ struct FleetRow {
     ready: usize,
     in_pr: usize,
     ready_tracked: usize,
+    /// The prod/demo instances queried (`doodba_project_scan`).
+    instances: Vec<InstanceHealth>,
     /// What the administrator should do here, worst first.
     issues: Vec<Issue>,
     score: i32,
@@ -154,11 +256,15 @@ struct LintRev {
     newest: bool,
 }
 
+/// (next version, in next, with a migration PR, collected addons)
+type Readiness = (Option<i32>, usize, usize, usize);
+
 type FleetData = (
     Vec<Row>,
     HashMap<(String, i32), String>,
-    Vec<(Option<i32>, usize, usize, usize)>,
+    Vec<Readiness>,
     Vec<SharedAddon>,
+    Vec<Vec<InstanceHealth>>,
 );
 
 /// One query per project for the next-version readiness (~0.25 s): cached per workspace.
@@ -174,8 +280,8 @@ fn fleet_data(pool: &AreaPool, all: &Pool) -> FleetData {
     let newest = newest_revs(&doodba_project::list(&mut conn));
     let versions = models::module::get_odoo_versions(&mut conn);
     let shared = doodba_project::all_addons(&mut pool.get().unwrap());
-    // (next version, in next, with a migration PR, collected addons)
-    let readiness: Vec<(Option<i32>, usize, usize, usize)> = rows
+    // (next version, in next, with a migration PR, collected addons), and the instances.
+    let (readiness, instances): (Vec<Readiness>, Vec<_>) = rows
         .iter()
         .map(|r| {
             let p = &r.project;
@@ -184,11 +290,28 @@ fn fleet_data(pool: &AreaPool, all: &Pool) -> FleetData {
                 .copied()
                 .filter(|v| *v > p.version_odoo)
                 .min();
-            let Some(n) = next else {
-                return (None, 0, 0, 0);
-            };
+            let inst = r.instances();
+            let envs: Vec<_> = [("prod", inst.prod), ("demo", inst.demo)]
+                .into_iter()
+                .filter_map(|(env, i)| Some((env, i?)))
+                .collect();
+            if next.is_none() && envs.is_empty() {
+                return ((None, 0, 0, 0), Vec::new());
+            }
             let addons =
                 doodba_project::addons(&mut conn, p.gh_repository_id, p.version_odoo, next);
+            let serie = odoo_version_i32_to_string(p.version_odoo);
+            let versions: Vec<AddonVersion> = addons
+                .iter()
+                .map(|a| (a.technical_name.as_str(), a.repo_version.as_deref()))
+                .collect();
+            let health: Vec<InstanceHealth> = envs
+                .iter()
+                .map(|(env, i)| InstanceHealth::new(env, i, &versions, &serie))
+                .collect();
+            let Some(n) = next else {
+                return ((None, 0, 0, 0), health);
+            };
             let tracked: Vec<_> = addons
                 .iter()
                 .filter(|a| a.technical_name != "*" && a.org_name.is_some())
@@ -203,10 +326,13 @@ fn fleet_data(pool: &AreaPool, all: &Pool) -> FleetData {
                 .iter()
                 .filter(|m| pending.iter().any(|pr| &pr.technical_name == *m))
                 .count();
-            (next, tracked.len() - missing.len(), in_pr, tracked.len())
+            (
+                (next, tracked.len() - missing.len(), in_pr, tracked.len()),
+                health,
+            )
         })
-        .collect();
-    (rows, newest, readiness, shared)
+        .unzip();
+    (rows, newest, readiness, shared, instances)
 }
 
 #[get("/projects")]
@@ -217,7 +343,8 @@ pub async fn route(
     req: HttpRequest,
 ) -> Result<impl Responder> {
     let all = all.get_ref().clone();
-    let (rows, newest, readiness, shared) = web::block(move || fleet_data(&pool, &all)).await?;
+    let (rows, newest, readiness, shared, instances) =
+        web::block(move || fleet_data(&pool, &all)).await?;
     let top_behind = rows
         .iter()
         .filter_map(|r| r.project.template_behind)
@@ -227,7 +354,8 @@ pub async fn route(
     let mut fleet: Vec<FleetRow> = rows
         .iter()
         .zip(readiness)
-        .map(|(r, (next, ready, in_pr, ready_tracked))| {
+        .zip(instances)
+        .map(|((r, (next, ready, in_pr, ready_tracked)), instances)| {
             let behind = r.project.template_behind;
             let summary = r.summary();
             let lint = lint_behind(r, &newest);
@@ -261,6 +389,18 @@ pub async fn route(
                 });
                 flags.push("advisories");
                 score += 50 + summary.advisories.min(20) as i32;
+            }
+            let troubled: Vec<&InstanceHealth> = instances.iter().filter(|i| !i.ok()).collect();
+            for i in &troubled {
+                issues.push(Issue {
+                    severity: if i.error.is_some() { "danger" } else { "warn" },
+                    text: i.describe(),
+                });
+            }
+            if !troubled.is_empty() {
+                flags.push("instances");
+                // A failed query hides everything else; a version mismatch is routine.
+                score += if troubled.iter().any(|i| i.error.is_some()) { 40 } else { 15 };
             }
             if summary.patches_done > 0 {
                 issues.push(Issue {
@@ -299,6 +439,7 @@ pub async fn route(
                 ready,
                 in_pr,
                 ready_tracked,
+                instances,
                 issues,
                 score,
                 flags: flags.join(" "),
@@ -564,6 +705,46 @@ struct PatchView {
     state: Option<String>,
 }
 
+/// The advisories of one pinned package, and the version that fixes them all
+/// (`None` when one of them has no fix).
+#[derive(Serialize, Debug, PartialEq)]
+struct AdvisoryGroup {
+    package: String,
+    version: String,
+    fix: Option<String>,
+    items: Vec<doodba_project::Advisory>,
+}
+
+fn group_advisories(advisories: Vec<doodba_project::Advisory>) -> Vec<AdvisoryGroup> {
+    let mut groups: BTreeMap<(String, String), Vec<doodba_project::Advisory>> = BTreeMap::new();
+    for a in advisories {
+        groups
+            .entry((a.package.clone(), a.version.clone()))
+            .or_default()
+            .push(a);
+    }
+    let mut groups: Vec<AdvisoryGroup> = groups
+        .into_iter()
+        .map(|((package, version), items)| AdvisoryGroup {
+            fix: if items.iter().any(|a| a.fixed_in.is_empty()) {
+                None
+            } else {
+                items
+                    .iter()
+                    .map(|a| &a.fixed_in)
+                    .max_by_key(|f| rev_key(f))
+                    .cloned()
+            },
+            package,
+            version,
+            items,
+        })
+        .collect();
+    // Most advisories first.
+    groups.sort_by_key(|g| std::cmp::Reverse(g.items.len()));
+    groups
+}
+
 #[derive(Serialize)]
 struct AddonView {
     repo: String,
@@ -571,6 +752,8 @@ struct AddonView {
     org_name: Option<String>,
     repo_version: Option<String>,
     in_next: bool,
+    sec_errors: i32,
+    sec_warnings: i32,
     pr: Option<crate::routes::doodba_tools::MigrationPendingModuleInfo>,
 }
 
@@ -666,6 +849,8 @@ pub async fn route_project(
                         || (pr.organization == row.org_name && pr.repository_name == row.repository)
                 }),
                 in_next: a.in_next != 0,
+                sec_errors: a.sec_errors,
+                sec_warnings: a.sec_warnings,
                 repo_version: a.repo_version,
                 repo: a.repo,
                 technical_name: a.technical_name,
@@ -680,50 +865,29 @@ pub async fn route_project(
         return Err(actix_web::error::ErrorNotFound("No such Doodba project"));
     };
 
-    // Declared in addons.yaml by name, yet absent from what an instance really has installed.
     let instances = row.instances();
-    let not_installed = |env: &Option<doodba_project::Instance>| -> Vec<String> {
-        let Some(env) = env.as_ref().filter(|e| !e.modules.is_empty()) else {
-            return Vec::new();
-        };
-        let installed: std::collections::HashSet<&str> =
-            env.modules.iter().map(|m| m.name.as_str()).collect();
-        let mut missing: Vec<String> = addons
-            .iter()
-            .filter(|a| a.technical_name != "*" && !installed.contains(a.technical_name.as_str()))
-            .map(|a| a.technical_name.clone())
-            .collect();
-        missing.dedup();
-        missing
-    };
-    let not_installed = (
-        not_installed(&instances.prod),
-        not_installed(&instances.demo),
-    );
-    // Installed at another version than the repository's manifest: (module, installed, repo).
+    let versions: Vec<AddonVersion> = addons
+        .iter()
+        .map(|a| (a.technical_name.as_str(), a.repo_version.as_deref()))
+        .collect();
+    // Per instance that answered with modules: module -> state (`installed`, `to upgrade`...).
+    let installed = [&instances.prod, &instances.demo].map(|env| {
+        env.as_ref().filter(|e| !e.modules.is_empty()).map(|e| {
+            e.modules
+                .iter()
+                .map(|m| (m.name.clone(), m.state.clone()))
+                .collect::<HashMap<_, _>>()
+        })
+    });
+    let not_installed = [&instances.prod, &instances.demo].map(|env| {
+        env.as_ref()
+            .map_or_else(Vec::new, |e| not_installed(e, &versions))
+    });
     let serie = odoo_version_i32_to_string(version_odoo);
-    let version_drift = |env: &Option<doodba_project::Instance>| -> Vec<(String, String, String)> {
-        let Some(env) = env.as_ref() else {
-            return Vec::new();
-        };
-        env.modules
-            .iter()
-            .filter_map(|m| {
-                let installed = m.version.as_deref()?;
-                let repo = addons
-                    .iter()
-                    .find(|a| a.technical_name == m.name)?
-                    .repo_version
-                    .as_deref()?;
-                let repo = adapt_version(&serie, repo);
-                (installed != repo).then(|| (m.name.clone(), installed.to_string(), repo))
-            })
-            .collect()
-    };
-    let version_drift = [
-        version_drift(&instances.prod),
-        version_drift(&instances.demo),
-    ];
+    let version_drift = [&instances.prod, &instances.demo].map(|env| {
+        env.as_ref()
+            .map_or_else(Vec::new, |e| version_drift(e, &versions, &serie))
+    });
 
     let repos: Vec<Repo> = row.repos();
     let patches: Vec<PatchView> = repos
@@ -788,10 +952,12 @@ pub async fn route_project(
                 last_commit => day(Some(&row.project.last_commit_date)),
                 repo_url => oghutils::git::files_url(&git),
                 patches_done => patches.iter().filter(|p| matches!(p.state.as_deref(), Some("merged" | "closed"))).count(),
-                advisories => row.advisories(),
+                advisory_count => row.advisories().len(),
+                advisories => group_advisories(row.advisories()),
                 deploy => row.deploy(),
                 instances,
-                not_installed => [not_installed.0, not_installed.1],
+                installed,
+                not_installed,
                 version_drift,
                 // "<file> <host>"
                 exposed => row.exposed_elsewhere().iter().map(|e| {
@@ -812,6 +978,47 @@ pub async fn route_project(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instance_health_ignores_addons_not_installed() {
+        let m = |name: &str, version: &str, state: &str| doodba_project::InstalledModule {
+            name: name.into(),
+            version: Some(version.into()),
+            state: state.into(),
+        };
+        let mut inst = doodba_project::Instance {
+            modules: vec![m("a", "18.0.1.0.0", "installed")],
+            ..Default::default()
+        };
+        let addons = [("a", Some("1.0.0")), ("b", Some("1.0.0"))];
+        let h = InstanceHealth::new("prod", &inst, &addons, "18.0");
+        assert_eq!((h.not_installed, h.drift, h.pending), (1, 0, 0));
+        assert!(h.ok());
+        inst.modules = vec![m("a", "18.0.0.9.0", "to upgrade")];
+        let h = InstanceHealth::new("prod", &inst, &addons, "18.0");
+        assert_eq!((h.drift, h.pending), (1, 1));
+        assert!(!h.ok());
+    }
+
+    #[test]
+    fn advisories_group_by_pin_with_the_fix_for_all() {
+        let a = |package: &str, id: &str, fixed_in: &str| doodba_project::Advisory {
+            package: package.into(),
+            version: "1.0".into(),
+            id: id.into(),
+            fixed_in: fixed_in.into(),
+            summary: String::new(),
+        };
+        let groups = group_advisories(vec![
+            a("pypdf", "A", "6.20.1"),
+            a("zeep", "B", ""),
+            a("pypdf", "C", "6.9.0"),
+        ]);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].package, "pypdf");
+        assert_eq!(groups[0].fix.as_deref(), Some("6.20.1"));
+        assert_eq!(groups[1].fix, None);
+    }
 
     #[test]
     fn manifest_versions_compare_as_odoo_installs_them() {

@@ -29,7 +29,8 @@ Mount a volume to `/app/server.yaml` (JSON is also supported) to override the de
 | `auth_groups` | map | Group (lowercase) → list of workspaces it may use | `{}` |
 | `default_workspace` | string | Workspace everyone gets, and the one used when the cookie names a workspace the user may not use | `default` |
 | `seo_enabled` | bool | Allow search engines/social previews to index and share the site: `/robots.txt` returns `Allow: /` instead of `Disallow: /`, and pages get a canonical link plus Open Graph/Twitter Card meta tags. Off by default so nothing is shared/indexed until explicitly opted in. | `false` |
-| `semantic_search_enabled` | bool | Enable embedding-based "Semantic" search (the `/v1/semantic-search` endpoint, the "Semantic" option in the search dropdowns, and its entry on the `/api` page). When off, the option is hidden, the route is not served and the embedding model is never downloaded or loaded in memory. On by default so the feature keeps working unless explicitly disabled. | `true` |
+| `api_enabled` | bool | Serve the REST API: every `/v1` route and the `/api` page (plus its links). Off = all of them answer 404, and semantic search is off too (the UI calls `/v1/semantic-search`). Does not affect MCP, feeds or badges. | `true` |
+| `semantic_search_enabled` | bool | Enable embedding-based "Semantic" search (the `/v1/semantic-search` endpoint, the "Semantic" option in the search dropdowns, and its entry on the `/api` page). When off, the option is hidden, the route is not served and the embedding model is never downloaded or loaded in memory. Also off when `api_enabled` is off. On by default so the feature keeps working unless explicitly disabled. | `true` |
 | `health_score_enabled` | bool | Show the synthetic "Health" card (0-100 over security findings, human commit activity, "Required by" and Odoo series) on the module page. The detail cards stay either way; the `health` field is always in `/v1/module/*`. | `true` |
 
 ```yaml

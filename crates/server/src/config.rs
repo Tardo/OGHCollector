@@ -25,6 +25,7 @@ pub struct OGHServerConfig {
     mcp_url: String,
     trusted_proxies: Vec<IpNet>,
     seo_enabled: bool,
+    api_enabled: bool,
     semantic_search_enabled: bool,
     health_score_enabled: bool,
     projects_enabled: bool,
@@ -86,7 +87,10 @@ impl OGHServerConfig {
             })
             .collect::<Vec<IpNet>>();
         let seo_enabled = settings.get_bool("seo_enabled").unwrap_or(false);
-        let semantic_search_enabled = settings.get_bool("semantic_search_enabled").unwrap_or(true);
+        let api_enabled = settings.get_bool("api_enabled").unwrap_or(true);
+        // The UI's semantic search calls /v1/semantic-search: no API, no semantic search.
+        let semantic_search_enabled =
+            api_enabled && settings.get_bool("semantic_search_enabled").unwrap_or(true);
         let health_score_enabled = settings.get_bool("health_score_enabled").unwrap_or(true);
         let projects_enabled = settings.get_bool("projects_enabled").unwrap_or(false);
         let cache_warmup = settings.get_bool("cache_warmup").unwrap_or(true);
@@ -131,6 +135,7 @@ impl OGHServerConfig {
             mcp_url,
             trusted_proxies,
             seo_enabled,
+            api_enabled,
             semantic_search_enabled,
             health_score_enabled,
             projects_enabled,
@@ -258,6 +263,10 @@ impl OGHServerConfig {
 
     pub fn get_seo_enabled(&self) -> bool {
         self.seo_enabled
+    }
+
+    pub fn get_api_enabled(&self) -> bool {
+        self.api_enabled
     }
 
     pub fn get_semantic_search_enabled(&self) -> bool {

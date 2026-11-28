@@ -64,7 +64,7 @@
         <li>
             <a class="prj-queue-name" href="/project/{{ f.org_name | urlencode }}/{{ f.repository | urlencode }}/{{ f.version | urlencode }}"><span class="dash-meta">{{ f.org_name }}/</span>{{ f.repository }} <span class="dash-meta">{{ f.version }}</span></a>
             <ul class="prj-issues">
-                {% for i in f.issues %}<li><span class="dash-flag{{ ' is-danger' if i.severity == 'danger' }}">{{ i.text }}</span></li>{% endfor %}
+                {% for i in f.issues %}<li class="is-{{ i.severity }}">{{ i.text }}</li>{% endfor %}
             </ul>
         </li>
         {% endfor %}
@@ -81,7 +81,8 @@
         <p class="dash-caption">{{ "Furthest behind the template first. The square is shaded against the furthest behind."|t }}</p>
         <input type="search" class="form-control form-control-sm" id="projects_search" placeholder="{{ 'Filter by project or version'|t }}" aria-label="{{ 'Filter projects'|t }}" autocomplete="off">
     </div>
-    <ul class="nav nav-pills mb-3" id="projects-versions" aria-label="{{ 'Filter by Odoo version'|t }}">
+    <div class="prj-filters">
+    <ul class="nav nav-pills" id="projects-versions" aria-label="{{ 'Filter by Odoo version'|t }}">
         <li class="nav-item"><button type="button" class="nav-link active" data-version="">{{ "All"|t }} <span class="badge text-bg-secondary">{{ fleet | length }}</span></button></li>
         {% for v, n in by_version %}
         <li class="nav-item"><button type="button" class="nav-link" data-version="{{ v }}">{{ v }} <span class="badge text-bg-secondary">{{ n }}</span></button></li>
@@ -89,23 +90,26 @@
     </ul>
     <div class="prj-chips" id="projects-flags" role="group" aria-label="{{ 'Filter by problem'|t }}">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-flag="credentials" aria-pressed="false">{{ "Credentials"|t }}</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-flag="instances" aria-pressed="false">{{ "Instance problems"|t }}</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-flag="advisories" aria-pressed="false">{{ "Advisories"|t }}</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-flag="patches-done" aria-pressed="false">{{ "Patches to drop"|t }}</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-flag="behind" aria-pressed="false">{{ "Behind template"|t }}</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-flag="lint" aria-pressed="false">{{ "Lint behind"|t }}</button>
     </div>
+    </div>
+    <div class="prj-scroll prj-scroll-tall">
     <table class="dash-rank prj-fleet" id="projects-table">
         <thead>
             <tr>
                 <th data-sort="name">{{ "Project"|t }}</th>
-                <th data-sort="version">{{ "Odoo"|t }}</th>
+                <th data-sort="version" title="{{ 'Odoo and Postgres versions'|t }}">{{ "Odoo"|t }}</th>
                 <th class="d-none d-md-table-cell">{{ "Template"|t }}</th>
                 <th class="dash-num" data-sort="behind">{{ "Behind"|t }}</th>
-                <th class="dash-num d-none d-sm-table-cell">{{ "Postgres"|t }}</th>
                 <th class="dash-num d-none d-lg-table-cell" data-sort="addons">{{ "Addons"|t }}</th>
                 <th class="dash-num d-none d-lg-table-cell" data-sort="ready" title="{{ 'Collected addons already in the next Odoo version'|t }}">{{ "Next version"|t }}</th>
                 <th class="dash-num" data-sort="patches">{{ "Patches"|t }}</th>
                 <th class="d-none d-sm-table-cell" data-sort="score">{{ "Security"|t }}</th>
+                <th class="d-none d-md-table-cell" title="{{ 'What the running instances answered, not what the repository says.'|t }}">{{ "Instances"|t }}</th>
                 <th class="d-none d-lg-table-cell">{{ "Lint"|t }}</th>
                 <th class="d-none d-md-table-cell" data-sort="last">{{ "Last commit"|t }}</th>
             </tr>
@@ -114,20 +118,21 @@
             {% for f in fleet %}
             <tr data-version="{{ f.version }}" data-flags="{{ f.flags }}" data-name="{{ (f.org_name ~ '/' ~ f.repository) | lower }}" data-behind="{{ f.behind if f.behind is not none else -1 }}" data-addons="{{ f.addons }}" data-ready="{{ (f.ready * 1000 // f.ready_tracked) if f.ready_tracked else -1 }}" data-patches="{{ f.patches }}" data-score="{{ f.score }}" data-last="{{ f.last_commit or '' }}" data-search="{{ (f.org_name ~ '/' ~ f.repository ~ ' ' ~ f.version) | lower }}">
                 <td class="dash-name"><a href="/project/{{ f.org_name | urlencode }}/{{ f.repository | urlencode }}/{{ f.version | urlencode }}" title="{{ f.org_name }}/{{ f.repository }}"><span class="dash-meta">{{ f.org_name }}/</span>{{ f.repository }}</a></td>
-                <td>{{ f.version }}</td>
-                <td class="d-none d-md-table-cell"><code>{{ f.template_commit or '-' }}</code>{% if f.template_date %} <span class="dash-meta">{{ f.template_date }}</span>{% endif %}</td>
+                <td>{{ f.version }}{% if f.postgres %} <span class="dash-meta" title="Postgres">pg{{ f.postgres }}</span>{% endif %}</td>
+                <td class="d-none d-md-table-cell"><code{% if f.template_date %} title="{{ f.template_date }}"{% endif %}>{{ f.template_commit or '-' }}</code></td>
                 <td class="dash-num prj-behind">{% if f.behind is none %}<span class="dash-meta" title="{{ f.template_commit and 'The template has no commit ' ~ f.template_commit or 'No template recorded' }}">?</span>{% else %}{{ f.behind | num }} <span class="heatmap-cell" data-l="{{ f.level }}" aria-hidden="true"></span>{% endif %}</td>
-                <td class="dash-num d-none d-sm-table-cell">{{ f.postgres or '-' }}</td>
                 <td class="dash-num d-none d-lg-table-cell">{{ f.addons | num }}</td>
                 <td class="dash-num d-none d-lg-table-cell">{% if f.next and f.ready_tracked %}<span title="{{ f.ready }} of {{ f.ready_tracked }} collected addons exist in {{ f.next }}{% if f.in_pr %}; {{ f.in_pr }} more have a migration PR{% endif %}">{{ f.ready }}/{{ f.ready_tracked }}{% if f.in_pr %} <span class="dash-meta">+{{ f.in_pr }} PR</span>{% endif %}</span> <span class="dash-meta">&rarr; {{ f.next }}</span>{% else %}<span class="dash-meta">-</span>{% endif %}</td>
                 <td class="dash-num">{% if f.patches %}<span class="dash-flag">{{ f.patches }}</span>{% if f.patches_done %} <span class="dash-meta" title="{{ 'Their PR/MR is merged or closed upstream'|t }}">{{ "{0} done"|t((f.patches_done)) }}</span>{% endif %}{% else %}<span class="dash-meta">0</span>{% endif %}</td>
                 <td class="d-none d-sm-table-cell">{% if f.exposed %}<span class="dash-flag is-danger" title="{{ 'Credentials written outside repos.yaml'|t }}">{{ "credentials"|t }}</span> {% endif %}{% if f.advisories %}<span class="dash-flag" title="{{ 'PyPI advisories on its pinned pip dependencies'|t }}">{{ "{0} advisories"|t((f.advisories)) }}</span>{% endif %}{% if not f.exposed and not f.advisories %}<span class="dash-meta">-</span>{% endif %}</td>
+                <td class="d-none d-md-table-cell"><a class="prj-envs" href="/project/{{ f.org_name | urlencode }}/{{ f.repository | urlencode }}/{{ f.version | urlencode }}#instances">{% for i in f.instances %}<span class="prj-env" title="{{ ('Production' if i.env == 'prod' else 'Demo')|t }}: {{ i.url }}{% if i.error %}&#10;{{ 'Last query failed (showing the previous answer, if any)'|t }}: {{ i.error }}{% endif %}{% if i.not_installed %}&#10;{{ 'Enabled in addons.yaml but not installed'|t }}: {{ i.not_installed }}{% endif %}{% if i.drift %}&#10;{{ 'Version mismatch'|t }}: {{ i.drift }}{% endif %}{% if i.pending %}&#10;{{ 'Pending upgrade or removal'|t }}: {{ i.pending }}{% endif %}"><span class="prj-dot{% if i.error %} is-danger{% elif i.drift or i.pending %} is-warn{% endif %}" aria-hidden="true"></span>{{ i.env }}{% set n = i.drift + i.pending %}{% if n %} <span class="dash-meta">{{ n }}</span>{% endif %}</span>{% else %}<span class="dash-meta">-</span>{% endfor %}</a></td>
                 <td class="d-none d-lg-table-cell">{% if f.lint_behind %}<span class="dash-flag" title="{% for hook, rev, newest in f.lint_behind %}{{ hook }} {{ rev }}, newest {{ newest }}{% if not loop.last %}&#10;{% endif %}{% endfor %}">{{ "{0} behind"|t((f.lint_behind | length)) }}</span>{% else %}<span class="dash-meta">{{ "current"|t }}</span>{% endif %}</td>
                 <td class="dash-meta d-none d-md-table-cell">{{ f.last_commit or '-' }}</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
+    </div>
     <p class="dash-caption" id="projects-no-match" hidden>{{ "No project matches the filter."|t }}</p>
 </section>
 
@@ -231,6 +236,7 @@
             <h2 id="templates-title">{{ "Template versions"|t }}</h2>
         </div>
         <p class="dash-caption">{{ "The template commits projects were generated or last updated from, newest first."|t }}</p>
+        <div class="prj-scroll">
         <table class="dash-rank">
             <thead>
                 <tr>
@@ -249,6 +255,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
     </section>
     <section aria-labelledby="lint-title">
         <div class="section-heading">

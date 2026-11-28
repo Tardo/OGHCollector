@@ -264,7 +264,6 @@ async fn main() -> std::io::Result<()> {
             .service(routes::favorites::route)
             .service(routes::committer::route)
             .service(routes::committers::route)
-            .service(routes::api_doc::route)
             .service(routes::about::route)
             .service(routes::badge::route)
             .service(routes::feed::route)
@@ -310,11 +309,14 @@ async fn main() -> std::io::Result<()> {
                 }
             })
             .configure(|cfg| {
-                configure_v1(
-                    cfg,
-                    SERVER_CONFIG.get_semantic_search_enabled(),
-                    SERVER_CONFIG.get_projects_enabled(),
-                )
+                if SERVER_CONFIG.get_api_enabled() {
+                    cfg.service(routes::api_doc::route);
+                    configure_v1(
+                        cfg,
+                        SERVER_CONFIG.get_semantic_search_enabled(),
+                        SERVER_CONFIG.get_projects_enabled(),
+                    )
+                }
             })
             // Innermost: the access log still shows HEAD.
             .wrap(middleware::from_fn(head_as_get))

@@ -23,13 +23,6 @@ class Projects extends Component {
     });
   }
 
-  onStart() {
-    super.onStart();
-    this.queryAll('#projects-table th[data-sort]').forEach(th => {
-      th.style.cursor = 'pointer';
-    });
-  }
-
   applyFilter() {
     const term = filterTerm(this.queryId('projects_search'));
     const any_visible = filterRows(

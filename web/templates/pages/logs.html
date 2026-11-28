@@ -29,7 +29,7 @@
             <li><a class="dropdown-item" href="{{ href }}" title="{{ desc }}"><span class="material-icons" aria-hidden="true">rss_feed</span> {{ label }}</a></li>
             {% endfor %}
             <li><hr class="dropdown-divider"></li>
-            <li><span class="dropdown-item-text small text-body-secondary">{% set _i26 %}<code>odoo_version=18.0</code>{% endset %}{% set _i27 %}<code>q=</code>{% endset %}{% set _i28 %}<a href="/api">{{ "API"|t }}</a>{% endset %}{{ "Atom feeds; add {0} or {1} to filter (see {2})."|t(_i26, _i27, _i28) }}</span></li>
+            <li><span class="dropdown-item-text small text-body-secondary">{% set _i26 %}<code>odoo_version=18.0</code>{% endset %}{% set _i27 %}<code>q=</code>{% endset %}{% set _i28 %}{% if API_ENABLED %}<a href="/api">{{ "API"|t }}</a>{% else %}{{ "API"|t }}{% endif %}{% endset %}{{ "Atom feeds; add {0} or {1} to filter (see {2})."|t(_i26, _i27, _i28) }}</span></li>
         </ul>
     </div>
 </header>

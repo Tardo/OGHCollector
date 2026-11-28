@@ -2291,3 +2291,159 @@ msgstr "{0} de {1}"
 #: web/js
 msgid "Failed to load this tab."
 msgstr "Non se puido cargar esta lapela."
+
+msgid "Build"
+msgstr "Construción"
+
+msgid "Can leave repos.yaml once the base has it"
+msgstr "Pode saír de repos.yaml cando a base o inclúa"
+
+msgid "Database"
+msgstr "Base de datos"
+
+msgid "Deployed from {0}"
+msgstr "Despregado desde {0}"
+
+msgid "Enabled in addons.yaml but not installed"
+msgstr "Activados en addons.yaml pero non instalados"
+
+msgid "Filter by status"
+msgstr "Filtrar por estado"
+
+msgid "In PR"
+msgstr "En PR"
+
+msgid "Installed modules"
+msgstr "Módulos instalados"
+
+msgid "Instances"
+msgstr "Instancias"
+
+msgid "Languages"
+msgstr "Idiomas"
+
+msgid "Move them to secrets and rotate them: anyone who can read the repository has them. git-aggregator expands {0} in repos.yaml, so a token can come from the build environment."
+msgstr "Móveas a segredos e rótaas: calquera que poida ler o repositorio tenas. git-aggregator expande {0} en repos.yaml, así que un token pode vir do contorno de build."
+
+msgid "Never merged upstream"
+msgstr "Nunca se fusionou upstream"
+
+msgid "Nothing pending."
+msgstr "Nada pendente."
+
+msgid "Ready for {0}"
+msgstr "Listo para {0}"
+
+msgid "Template, image, lint hooks and system dependencies."
+msgstr "Modelo, imaxe, hooks de lint e dependencias do sistema."
+
+msgid "The newest {0}."
+msgstr "Os {0} máis recentes."
+
+msgid "Token in repos.yaml: usual for a read-only token shared by the team; check it can only read."
+msgstr "Token en repos.yaml: habitual para un token de só lectura compartido polo equipo; comproba que só poida ler."
+
+msgid "Upgrade to"
+msgstr "Actualizar a"
+
+msgid "Users"
+msgstr "Usuarios"
+
+msgid "Version mismatch"
+msgstr "Versión distinta"
+
+msgid "What the running instances answered, not what the repository says."
+msgstr "O que responderon as instancias en marcha, non o que di o repositorio."
+
+msgid "addons.yaml, and whether each one exists in {0} (by name or OpenUpgrade rename) or is in a migration PR."
+msgstr "addons.yaml, e se cada un existe en {0} (por nome ou renomeado de OpenUpgrade) ou está nun PR de migración."
+
+msgid "behind"
+msgstr "por detrás"
+
+msgid "commit not in the template"
+msgstr "commit ausente no modelo"
+
+msgid "drop them from repos.yaml once the base has them"
+msgstr "quítaos de repos.yaml cando a base os inclúa"
+
+msgid "in PR"
+msgstr "en PR"
+
+msgid "no copier answers"
+msgstr "sen respostas de copier"
+
+msgid "not queried"
+msgstr "non consultado"
+
+msgid "on {0} pip pins"
+msgstr "en {0} pines de pip"
+
+msgid "on {0} repositories"
+msgstr "en {0} repositorios"
+
+msgid "pip pins clean"
+msgstr "pines de pip limpos"
+
+msgid "run {0}"
+msgstr "executa {0}"
+
+msgid "the last query failed"
+msgstr "a última consulta fallou"
+
+msgid "this one"
+msgstr "esta"
+
+msgid "{0} PyPI advisories on {1} pinned packages"
+msgstr "{0} avisos de PyPI en {1} paquetes fixados"
+
+msgid "{0} addons enabled in addons.yaml but not installed"
+msgstr "{0} addons activados en addons.yaml pero non instalados"
+
+msgid "{0} collected"
+msgstr "{0} recompilados"
+
+msgid "{0} lint hooks older than the fleet's newest"
+msgstr "{0} hooks de lint máis antigos que os máis novos da frota"
+
+msgid "{0} modules installed at another version than the repository's"
+msgstr "{0} módulos instalados noutra versión que a do repositorio"
+
+msgid "{0} patches already merged or closed upstream"
+msgstr "{0} parches xa fusionados ou pechados upstream"
+
+msgid "{0} template commits behind"
+msgstr "{0} commits por detrás do modelo"
+
+msgid "{0}: the base of each repository and the patches merged on top."
+msgstr "{0}: a base de cada repositorio e os parches fusionados enriba."
+
+msgid "Installed in the instance"
+msgstr "Instalado na instancia"
+
+msgid "Not installed"
+msgstr "Non instalado"
+
+msgid "In {0}"
+msgstr "En {0}"
+
+msgid "Not in {0}"
+msgstr "Non en {0}"
+
+msgid "Whether the addon exists in {0}, not whether it is installed"
+msgstr "Se o addon existe en {0}, non se está instalado"
+
+msgid "Migrated"
+msgstr "Migrado"
+
+msgid "Not migrated"
+msgstr "Sen migrar"
+
+msgid "Instance problems"
+msgstr "Problemas nas instancias"
+
+msgid "Pending upgrade or removal"
+msgstr "Pendentes de actualizar ou desinstalar"
+
+msgid "Odoo and Postgres versions"
+msgstr "Versións de Odoo e Postgres"

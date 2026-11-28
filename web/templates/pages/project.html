@@ -1,4 +1,7 @@
 {# Copyright 2026 Alexandre D. Díaz #}
+{#- One Doodba project, for whoever runs it: what needs doing first (attention list), the key
+    figures, then one section per concern (instances, code, security, build, addons). Long lists
+    (installed modules, missing addons, advisories per pin, template log) stay folded. -#}
 {% extends "minimal_layout.html" %}
 {% set meta_description = "Doodba project " ~ p.org_name ~ "/" ~ p.repository ~ " for Odoo " ~ version ~ ": template drift, aggregated repositories, patches, addons, lint hooks, dependencies and their advisories." %}
 {% block base_head_content %}
@@ -8,18 +11,25 @@
 {% endblock %}
 {% block content %}
 {{ super() }}
+<mirlo-projects>
 {% set pr_pct = (in_pr * 100 // tracked) if tracked else 0 %}
 {% set next_pct = (in_next * 100 // tracked) if tracked else 0 %}
+{% set lint_old = linters | selectattr("newest") | list %}
+{% set envs = [('prod', 'Production', instances.prod, not_installed[0], version_drift[0], deploy.prod_url), ('demo', 'Demo', instances.demo, not_installed[1], version_drift[1], deploy.demo_url)] %}
+{% set ok_count = addons | selectattr("in_next") | list | length %}
+{% set pr_count = addons | rejectattr("in_next") | selectattr("pr") | list | length %}
+{% set wildcard = addons | selectattr("technical_name", "eq", "*") | list | length %}
+{% set ns = namespace(any_inst=false, inst_issue=false) %}
+{% for env, label, inst, missing, drift, url in envs if inst %}{% set ns.any_inst = true %}{% if inst.error or missing or drift %}{% set ns.inst_issue = true %}{% endif %}{% endfor %}
 
 <header class="page-header">
     <h1>{{ p.repository }} <span class="prj-version">{{ version }}</span></h1>
-    <p class="page-header-desc">{{ "Doodba project of"|t }} <strong>{{ p.org_name }}</strong>, branch <code>{{ version }}</code>{% if last_commit %}, last commit {{ last_commit }}{% endif %}.</p>
-    {% if exposed %}
-    <p class="page-header-desc prj-alert">{% set _i186 %}<span class="material-icons" aria-hidden="true">key</span>{% endset %}{{ "{0} Credentials written in"|t(_i186) }} {% for file, host in exposed %}<code>{{ file }}</code> {{ "(for {0}){1}"|t((host), (', ' if not loop.last)) }}{% endfor %}. Outside repos.yaml: move them to secrets and rotate them, anyone who can read the repository has them. git-aggregator expands <code>{{ "$VARIABLES"|t }}</code> {% set _i187 %}<code>$ODOO_VERSION</code>{% endset %}{{ "in repos.yaml (that's how {0} works), so a token can come from the build environment instead."|t(_i187) }}</p>
-    {% endif %}
-    {% if repos_token %}
-    <p class="page-header-desc">{% set _i188 %}<span class="material-icons" aria-hidden="true">key</span>{% endset %}{% set _i189 %}<code>repos.yaml</code>{% endset %}{{ "{0} Token in {1}: usual for a read-only token shared by the team; check it can only read."|t(_i188, _i189) }}</p>
-    {% endif %}
+    <ul class="prj-meta">
+        <li><span class="material-icons" aria-hidden="true">corporate_fare</span>{{ p.org_name }}</li>
+        <li><span class="material-icons" aria-hidden="true">account_tree</span><code>{{ version }}</code></li>
+        {% if last_commit %}<li><span class="material-icons" aria-hidden="true">schedule</span>{{ "Last commit"|t }} {{ last_commit }}</li>{% endif %}
+        {% if answers.postgres_version %}<li><span class="material-icons" aria-hidden="true">storage</span>Postgres {{ answers.postgres_version }}</li>{% endif %}
+    </ul>
     <div class="page-header-actions">
         <a class="btn btn-outline-secondary btn-sm" href="{{ repo_url }}/tree/{{ version | urlencode }}" target="_blank" rel="noopener"><span class="material-icons" aria-hidden="true">code</span> {{ "Repository"|t }}</a>
         {% if deploy.prod_url %}
@@ -34,272 +44,326 @@
     </div>
 </header>
 
-<section class="fact-strip" aria-label="{{ 'Summary'|t }}">
-    <div class="fact{% if p.project.template_behind %} is-warn{% endif %}">
-        <span class="material-icons" aria-hidden="true">history</span>
-        {% if p.project.template_behind is none %}
-        <div class="fact-headline">?</div>
-        <div class="fact-caption">{% if p.project.template_commit %}the template has no commit <code>{{ p.project.template_commit }}</code>{% else %}no copier answers file{% endif %}</div>
-        {% elif p.project.template_behind == 0 %}
-        <div class="fact-headline">{{ "Current"|t }}</div>
-        <div class="fact-caption">{% set _i193 %}<code>{{ p.project.template_commit }}</code>{% endset %}{{ "on the template's latest commit, {0}"|t(_i193) }}</div>
-        {% else %}
-        <div class="fact-headline">{{ p.project.template_behind | num }}</div>
-        <div class="fact-caption">{% set _i194 %}<code>{{ p.project.template_commit }}</code>{% endset %}{{ "template commits behind, from {0}"|t(_i194) }}{% if template_date %} ({{ template_date }}){% endif %}</div>
+{#- What to act on, most serious first; each item links to its section. #}
+<section class="prj-attention panel" aria-labelledby="attention-title">
+    <div class="panel-header"><h2 id="attention-title"><span class="material-icons" aria-hidden="true">checklist</span>{{ "Needs attention"|t }}</h2></div>
+    <ul class="prj-issue-list">
+        {% if exposed %}
+        <li class="is-danger"><span class="material-icons" aria-hidden="true">key</span><div><strong>{{ "Credentials written outside repos.yaml"|t }}:</strong> {% for file, host in exposed %}<code>{{ file }}</code> ({{ host }}){% if not loop.last %}, {% endif %}{% endfor %}.
+            <span class="prj-issue-hint">{% set _i187 %}<code>$VARIABLES</code>{% endset %}{{ "Move them to secrets and rotate them: anyone who can read the repository has them. git-aggregator expands {0} in repos.yaml, so a token can come from the build environment."|t(_i187) }}</span></div></li>
         {% endif %}
-    </div>
-    <div class="fact">
-        <span class="material-icons" aria-hidden="true">extension</span>
-        <div class="fact-headline">{{ addon_total | num }}</div>
-        <div class="fact-caption">{{ "addons enabled, {0} of them collected"|t((tracked | num)) }}</div>
-    </div>
-    {% if next %}
-    <div class="fact">
-        <span class="material-icons" aria-hidden="true">trending_up</span>
-        <div class="fact-headline">{{ next_pct }}%</div>
-        <div class="fact-caption">{{ "of the {0} collected exist in {1}"|t((tracked | num), (next)) }}{% if in_pr %}, {{ in_pr | num }} more in a migration PR{% endif %}</div>
-    </div>
-    {% endif %}
-    <div class="fact{% if patches %} is-warn{% endif %}">
-        <span class="material-icons" aria-hidden="true">call_merge</span>
-        <div class="fact-headline">{{ patches | length }}</div>
-        <div class="fact-caption">{{ "patches merged on top of {0} aggregated repositories"|t((repos | length)) }}{% if patches_done %}; {{ patches_done | num }} of their PRs are merged or closed upstream{% endif %}</div>
-    </div>
-    <div class="fact">
-        <span class="material-icons" aria-hidden="true">science</span>
-        {% if not deploy.gitlab_ci %}
-        <div class="fact-headline">?</div>
-        <div class="fact-caption">{{ "no .gitlab-ci.yml: demo environment unknown"|t }}</div>
-        {% elif not deploy.demo %}
-        <div class="fact-headline">{{ "Off"|t }}</div>
-        <div class="fact-caption">{{ "no demo environment deployed (DEPLOY_DEMO_ENVIRONMENT)"|t }}</div>
-        {% else %}
-        <div class="fact-headline">{{ "On"|t }}</div>
-        <div class="fact-caption">{{ "demo from branch {0}"|t((deploy.demo_branch or "the default branch")) }}{% if deploy.demo_clone_prod %}; {{ "cloned from production"|t }}{% endif %}{% if deploy.demo_reset_db %}; {{ "database reset on deploy"|t }}{% endif %}{% if deploy.demo_name %}; {{ "named {0}"|t((deploy.demo_name)) }}{% endif %}</div>
+        {% if advisories %}
+        <li class="is-danger"><span class="material-icons" aria-hidden="true">bug_report</span><div><a href="#security">{{ "{0} PyPI advisories on {1} pinned packages"|t((advisory_count | num), (advisories | length)) }}</a>: {% for g in advisories %}<code>{{ g.package }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</div></li>
         {% endif %}
-    </div>
-    <div class="fact{% if advisories %} is-warn{% endif %}">
-        <span class="material-icons" aria-hidden="true">bug_report</span>
-        <div class="fact-headline">{{ advisories | length }}</div>
-        <div class="fact-caption">{{ "PyPI advisories on its pinned pip dependencies"|t }}</div>
-    </div>
-</section>
-{% if next and tracked %}
-<div class="mig-progress" title="{{ 'Of the {0} collected addons: {1} in {2}, {3} in a migration PR, {4} missing'|t((tracked | num), (in_next | num), (next), (in_pr | num), ((tracked - in_next - in_pr) | num)) }}">
-    <div class="dash-progress" aria-hidden="true"><span class="is-ported" style="width: {{ next_pct }}%"></span><span class="is-progress" style="width: {{ pr_pct }}%"></span></div>
-</div>
-{% endif %}
-
-<div class="dash-report">
-{% for env, label, inst, missing, drift in [('prod', 'Production', instances.prod, not_installed[0], version_drift[0]), ('demo', 'Demo', instances.demo, not_installed[1], version_drift[1])] if inst %}
-    <section aria-labelledby="inst-{{ env }}-title">
-        <div class="section-heading">
-            <h2 id="inst-{{ env }}-title">{{ "Verified instance"|t }}: {{ label|t }}</h2>
-        </div>
-        <p class="dash-caption">{{ "What the running instance answered to the collector, not what the repository says."|t }} <a href="{{ inst.url }}" target="_blank" rel="noopener">{{ inst.url }}</a>
-        {%- if inst.server_version %} · Odoo {{ inst.server_version }}{% endif %}
-        {%- if inst.db %} · <code>{{ inst.db }}</code>{% endif %}
-        {%- if inst.users is not none %} · {{ "{0} active users"|t((inst.users | num)) }}{% endif %}
-        {%- if inst.languages %} · {{ inst.languages | join(", ") }}{% endif %}
-        {%- if inst.checked_at %} · {{ "checked"|t }} {{ inst.checked_at }}{% endif %}</p>
+        {% for env, label, inst, missing, drift, url in envs if inst %}
         {% if inst.error %}
-        <p class="dash-caption prj-alert"><span class="material-icons" aria-hidden="true">error</span> {{ "Last query failed (showing the previous answer, if any)"|t }}: {{ inst.error }}</p>
+        <li class="is-danger"><span class="material-icons" aria-hidden="true">error</span><div><a href="#inst-{{ env }}">{{ label|t }}</a>: {{ "the last query failed"|t }} <span class="prj-issue-hint">{{ inst.error }}</span></div></li>
         {% endif %}
         {% if missing %}
-        <p class="dash-caption prj-alert"><span class="material-icons" aria-hidden="true">warning</span> {{ "Enabled in addons.yaml but not installed here"|t }}: {% for name in missing %}<code>{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+        <li><span class="material-icons" aria-hidden="true">warning</span><div><a href="#inst-{{ env }}">{{ label|t }}</a>: {{ "{0} addons enabled in addons.yaml but not installed"|t((missing | length)) }}</div></li>
         {% endif %}
         {% if drift %}
-        <p class="dash-caption prj-alert"><span class="material-icons" aria-hidden="true">sync_problem</span> {{ "Installed at another version than the repository"|t }}:</p>
-        <table class="dash-rank">
-            <thead><tr><th>{{ "Module"|t }}</th><th>{{ "Installed"|t }}</th><th>{{ "Repository"|t }}</th></tr></thead>
-            <tbody>
-                {% for name, installed, repo in drift %}
-                <tr>
-                    <td class="dash-name"><code>{{ name }}</code></td>
-                    <td class="dash-meta">{{ installed }}</td>
-                    <td class="dash-meta">{{ repo }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <li><span class="material-icons" aria-hidden="true">sync_problem</span><div><a href="#inst-{{ env }}">{{ label|t }}</a>: {{ "{0} modules installed at another version than the repository's"|t((drift | length)) }}</div></li>
         {% endif %}
-        {% if inst.modules %}
-        <details>
-            <summary>{{ "{0} installed modules"|t((inst.modules | length | num)) }}</summary>
+        {% endfor %}
+        {% if patches_done %}
+        <li><span class="material-icons" aria-hidden="true">call_merge</span><div><a href="#code">{{ "{0} patches already merged or closed upstream"|t((patches_done | num)) }}</a>: {{ "drop them from repos.yaml once the base has them"|t }}</div></li>
+        {% endif %}
+        {% if p.project.template_behind %}
+        <li><span class="material-icons" aria-hidden="true">history</span><div><a href="#build">{{ "{0} template commits behind"|t((p.project.template_behind | num)) }}</a>: {% set _i206 %}<code>copier update</code>{% endset %}{{ "run {0}"|t(_i206) }}</div></li>
+        {% endif %}
+        {% if lint_old %}
+        <li><span class="material-icons" aria-hidden="true">rule</span><div><a href="#build">{{ "{0} lint hooks older than the fleet's newest"|t((lint_old | length)) }}</a>: {% for l in lint_old %}<code>{{ l.hook }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</div></li>
+        {% endif %}
+        {% if repos_token %}
+        <li class="is-info"><span class="material-icons" aria-hidden="true">key</span><div>{{ "Token in repos.yaml: usual for a read-only token shared by the team; check it can only read."|t }}</div></li>
+        {% endif %}
+        {% if not (exposed or advisories or patches_done or p.project.template_behind or lint_old) and not ns.inst_issue %}
+        <li class="is-ok"><span class="material-icons" aria-hidden="true">check_circle</span><div>{{ "Nothing pending."|t }}</div></li>
+        {% endif %}
+    </ul>
+</section>
+
+<section class="prj-kpis" aria-label="{{ 'Summary'|t }}">
+    <a class="stat-card{% if p.project.template_behind %} is-warn{% endif %}" href="#build">
+        <div class="stat-card-label"><span class="material-icons" aria-hidden="true">history</span>{{ "Template"|t }}</div>
+        {% if p.project.template_behind is none %}
+        <div class="stat-card-value">?</div>
+        <div class="stat-card-note">{% if p.project.template_commit %}{{ "commit not in the template"|t }}{% else %}{{ "no copier answers"|t }}{% endif %}</div>
+        {% elif p.project.template_behind == 0 %}
+        <div class="stat-card-value">{{ "Current"|t }}</div>
+        <div class="stat-card-note"><code>{{ p.project.template_commit }}</code></div>
+        {% else %}
+        <div class="stat-card-value">{{ p.project.template_behind | num }} <small>{{ "behind"|t }}</small></div>
+        <div class="stat-card-note"><code>{{ p.project.template_commit }}</code>{% if template_date %} · {{ template_date }}{% endif %}</div>
+        {% endif %}
+    </a>
+    <a class="stat-card" href="#addons">
+        <div class="stat-card-label"><span class="material-icons" aria-hidden="true">extension</span>{{ "Addons"|t }}</div>
+        <div class="stat-card-value">{{ addon_total | num }}</div>
+        <div class="stat-card-note">{{ "{0} collected"|t((tracked | num)) }}</div>
+    </a>
+    {% if next %}
+    <a class="stat-card" href="#addons">
+        <div class="stat-card-label"><span class="material-icons" aria-hidden="true">trending_up</span>{{ "Ready for {0}"|t((next)) }}</div>
+        <div class="stat-card-value">{{ next_pct }}%{% if in_pr %} <small>+{{ in_pr | num }} {{ "in PR"|t }}</small>{% endif %}</div>
+        <div class="dash-progress" title="{{ 'Of the {0} collected addons: {1} in {2}, {3} in a migration PR, {4} missing'|t((tracked | num), (in_next | num), (next), (in_pr | num), ((tracked - in_next - in_pr) | num)) }}"><span class="is-ported" style="width: {{ next_pct }}%"></span><span class="is-progress" style="width: {{ pr_pct }}%"></span></div>
+    </a>
+    {% endif %}
+    <a class="stat-card{% if patches_done %} is-warn{% endif %}" href="#code">
+        <div class="stat-card-label"><span class="material-icons" aria-hidden="true">call_merge</span>{{ "Patches"|t }}</div>
+        <div class="stat-card-value">{{ patches | length }}</div>
+        <div class="stat-card-note">{{ "on {0} repositories"|t((repos | length)) }}</div>
+    </a>
+    <a class="stat-card{% if advisories %} is-danger{% endif %}" href="#security">
+        <div class="stat-card-label"><span class="material-icons" aria-hidden="true">bug_report</span>{{ "Advisories"|t }}</div>
+        <div class="stat-card-value">{{ advisory_count | num }}</div>
+        <div class="stat-card-note">{% if advisories %}{{ "on {0} pip pins"|t((advisories | length)) }}{% else %}{{ "pip pins clean"|t }}{% endif %}</div>
+    </a>
+</section>
+
+{% if ns.any_inst or deploy.gitlab_ci %}
+<section id="instances" aria-labelledby="instances-title">
+    <div class="section-heading">
+        <h2 id="instances-title">{{ "Instances"|t }}</h2>
+        <p>{{ "What the running instances answered, not what the repository says."|t }}</p>
+    </div>
+    <div class="prj-instances">
+    {% for env, label, inst, missing, drift, url in envs %}
+        {% if inst %}
+        <article class="panel" id="inst-{{ env }}" aria-labelledby="inst-{{ env }}-title">
+            <div class="panel-header">
+                <h3 id="inst-{{ env }}-title"><span class="prj-dot{% if inst.error %} is-danger{% elif missing or drift %} is-warn{% endif %}" aria-hidden="true"></span>{{ label|t }}</h3>
+                <a href="{{ inst.url }}" target="_blank" rel="noopener" class="prj-url">{{ inst.url | replace("https://", "") }}</a>
+            </div>
+            <div class="panel-body">
+                {% if inst.server_version or inst.modules %}
+                <dl class="prj-facts">
+                    <div><dt>Odoo</dt><dd>{{ inst.server_version or '-' }}</dd></div>
+                    <div><dt>{{ "Database"|t }}</dt><dd>{% if inst.db %}<code>{{ inst.db }}</code>{% else %}-{% endif %}</dd></div>
+                    <div><dt>{{ "Users"|t }}</dt><dd>{{ inst.users | num if inst.users is not none else '-' }}</dd></div>
+                    <div><dt>{{ "Modules"|t }}</dt><dd>{{ inst.modules | length | num }}</dd></div>
+                    <div><dt>{{ "Languages"|t }}</dt><dd>{{ inst.languages | join(", ") or '-' }}</dd></div>
+                </dl>
+                {% endif %}
+                {% if env == 'demo' and deploy.demo %}
+                <p class="prj-note">{{ "Deployed from {0}"|t((deploy.demo_branch or "the default branch")) }}{% if deploy.demo_clone_prod %} · {{ "cloned from production"|t }}{% endif %}{% if deploy.demo_reset_db %} · {{ "database reset on deploy"|t }}{% endif %}</p>
+                {% endif %}
+                {% if inst.error %}
+                <p class="prj-callout is-danger"><span class="material-icons" aria-hidden="true">error</span><span>{{ "Last query failed (showing the previous answer, if any)"|t }}: {{ inst.error }}</span></p>
+                {% endif %}
+                {% if drift %}
+                <h4 class="subsection-title">{{ "Version mismatch"|t }} <span class="badge text-bg-warning">{{ drift | length }}</span></h4>
+                <table class="dash-rank">
+                    <thead><tr><th>{{ "Module"|t }}</th><th>{{ "Installed"|t }}</th><th>{{ "Repository"|t }}</th></tr></thead>
+                    <tbody>
+                        {% for name, installed, repo in drift %}
+                        <tr><td class="dash-name"><code>{{ name }}</code></td><td class="dash-meta">{{ installed }}</td><td>{{ repo }}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% endif %}
+                {% if missing %}
+                <details class="prj-fold">
+                    <summary>{{ "Enabled in addons.yaml but not installed"|t }} <span class="badge text-bg-warning">{{ missing | length }}</span></summary>
+                    <div class="prj-tags">{% for name in missing %}<code>{{ name }}</code>{% endfor %}</div>
+                </details>
+                {% endif %}
+                {% if inst.modules %}
+                <details class="prj-fold">
+                    <summary>{{ "Installed modules"|t }} <span class="badge text-bg-secondary">{{ inst.modules | length }}</span></summary>
+                    <div class="prj-scroll">
+                    <table class="dash-rank">
+                        <thead><tr><th>{{ "Module"|t }}</th><th>{{ "Version"|t }}</th><th>{{ "State"|t }}</th></tr></thead>
+                        <tbody>
+                            {% for m in inst.modules %}
+                            <tr>
+                                <td class="dash-name"><code>{{ m.name }}</code></td>
+                                <td class="dash-meta">{{ m.version or '-' }}</td>
+                                <td>{% if m.state == 'installed' %}<span class="dash-meta">{{ m.state }}</span>{% else %}<span class="dash-flag">{{ m.state }}</span>{% endif %}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    </div>
+                </details>
+                {% endif %}
+                {% if inst.checked_at %}<p class="prj-note prj-checked">{{ "checked"|t }} {{ inst.checked_at }}</p>{% endif %}
+            </div>
+        </article>
+        {% elif env == 'demo' and deploy.gitlab_ci %}
+        <article class="panel prj-instance-empty">
+            <div class="panel-header"><h3><span class="prj-dot is-off" aria-hidden="true"></span>{{ label|t }}</h3></div>
+            <div class="panel-body"><p class="prj-note">{% if deploy.demo %}{{ "Deployed from {0}"|t((deploy.demo_branch or "the default branch")) }}; {{ "not queried"|t }}.{% else %}{{ "no demo environment deployed (DEPLOY_DEMO_ENVIRONMENT)"|t }}{% endif %}</p></div>
+        </article>
+        {% endif %}
+    {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<section id="code" aria-labelledby="code-title">
+    <div class="section-heading">
+        <h2 id="code-title">{{ "Code"|t }}</h2>
+        <p>{% set _i201 %}<code>repos.yaml</code>{% endset %}{{ "{0}: the base of each repository and the patches merged on top."|t(_i201) }}</p>
+    </div>
+    <div class="dash-report">
+        <div>
+            <h3 class="subsection-title">{{ "Aggregated repositories"|t }}</h3>
             <table class="dash-rank">
-                <thead><tr><th>{{ "Module"|t }}</th><th>{{ "Version"|t }}</th><th>{{ "State"|t }}</th></tr></thead>
+                <thead><tr><th>{{ "Path"|t }}</th><th>{{ "Base"|t }}</th><th class="dash-num">{{ "Patches"|t }}</th></tr></thead>
                 <tbody>
-                    {% for m in inst.modules %}
+                    {% for r in repos %}
                     <tr>
-                        <td class="dash-name"><code>{{ m.name }}</code></td>
-                        <td class="dash-meta">{{ m.version or '-' }}</td>
-                        <td>{% if m.state == 'installed' %}<span class="dash-meta">{{ m.state }}</span>{% else %}<span class="dash-flag">{{ m.state }}</span>{% endif %}</td>
+                        <td class="dash-name" title="{% for name, url in r.remotes | items %}{{ name }}: {{ url }}{% if not loop.last %}&#10;{% endif %}{% endfor %}">{{ r.path }}</td>
+                        <td class="dash-meta">{{ r.target or '-' }}</td>
+                        <td class="dash-num">{% if r.patches %}<span class="dash-flag">{{ r.patches | length }}</span>{% else %}<span class="dash-meta">0</span>{% endif %}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
-        </details>
-        {% endif %}
-    </section>
-{% endfor %}
-</div>
+        </div>
+        <div>
+            <h3 class="subsection-title">{{ "Patches"|t }}</h3>
+            {% if patches %}
+            <table class="dash-rank">
+                <thead><tr><th>{{ "Repository"|t }}</th><th>{{ "Merge"|t }}</th><th>{{ "Upstream"|t }}</th></tr></thead>
+                <tbody>
+                    {% for m in patches %}
+                    <tr>
+                        <td>{{ m.repo }}</td>
+                        <td class="dash-name">{% if m.url %}<a href="{{ m.url }}" target="_blank" rel="noopener">{{ m.git_ref }}</a>{% else %}<code>{{ m.git_ref }}</code>{% endif %} <span class="dash-meta">{{ m.remote }}</span></td>
+                        <td>
+                            {%- if m.state == 'merged' %}<span class="badge text-bg-warning" title="{{ 'Can leave repos.yaml once the base has it'|t }}">{{ "Merged"|t }}</span>
+                            {%- elif m.state == 'closed' %}<span class="badge text-bg-danger" title="{{ 'Never merged upstream'|t }}">{{ "Closed"|t }}</span>
+                            {%- elif m.state == 'open' %}<span class="badge prj-badge-ok">{{ "Open"|t }}</span>
+                            {%- else %}<span class="dash-meta" title="{{ m.url and 'Not looked up: another forge, or no token for it' or 'A branch, not a PR/MR' }}">-</span>{% endif -%}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="prj-note">{{ "None: every repository is its base branch as is."|t }}</p>
+            {% endif %}
+        </div>
+    </div>
+</section>
 
-<div class="dash-report">
-    <section aria-labelledby="repos-title">
-        <div class="section-heading">
-            <h2 id="repos-title">{{ "Aggregated repositories"|t }}</h2>
-        </div>
-        <p class="dash-caption">{% set _i201 %}<code>repos.yaml</code>{% endset %}{{ "{0}: the base each one is built from, and the patches merged on top."|t(_i201) }}</p>
-        <table class="dash-rank">
-            <thead>
-                <tr>
-                    <th>{{ "Path"|t }}</th>
-                    <th>{{ "Base"|t }}</th>
-                    <th class="dash-num">{{ "Patches"|t }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for r in repos %}
-                <tr>
-                    <td class="dash-name" title="{% for name, url in r.remotes | items %}{{ name }}: {{ url }}{% if not loop.last %}&#10;{% endif %}{% endfor %}">{{ r.path }}</td>
-                    <td class="dash-meta">{{ r.target or '-' }}</td>
-                    <td class="dash-num">{% if r.patches %}<span class="dash-flag">{{ r.patches | length }}</span>{% else %}<span class="dash-meta">0</span>{% endif %}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </section>
-    <section aria-labelledby="patches-title">
-        <div class="section-heading">
-            <h2 id="patches-title">{{ "Patches"|t }}</h2>
-        </div>
-        <p class="dash-caption">{{ "Pull/merge requests and branches merged on top of a repository's base: code the project runs that upstream may not have. A merged PR can leave repos.yaml once the base has it; a closed one was never merged."|t }}</p>
-        {% if patches %}
-        <table class="dash-rank">
-            <thead>
-                <tr>
-                    <th>{{ "Repository"|t }}</th>
-                    <th>{{ "Merge"|t }}</th>
-                    <th>{{ "Upstream"|t }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for m in patches %}
-                <tr>
-                    <td>{{ m.repo }}</td>
-                    <td class="dash-name">{% if m.url %}<a href="{{ m.url }}" target="_blank" rel="noopener">{{ m.git_ref }}</a>{% else %}<code>{{ m.git_ref }}</code>{% endif %} <span class="dash-meta">{{ m.remote }}</span></td>
-                    <td>
-                        {%- if m.state == 'merged' %}<span class="dash-flag">{{ "Merged"|t }}</span>
-                        {%- elif m.state == 'closed' %}<span class="dash-flag">{{ "Closed"|t }}</span>
-                        {%- elif m.state == 'open' %}<span class="prj-ok">{{ "Open"|t }}</span>
-                        {%- else %}<span class="dash-meta" title="{{ m.url and 'Not looked up: another forge, or no token for it' or 'A branch, not a PR/MR' }}">-</span>{% endif -%}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-        <p class="dash-caption">{{ "None: every repository is its base branch as is."|t }}</p>
-        {% endif %}
-    </section>
-    <section aria-labelledby="lint-title">
-        <div class="section-heading">
-            <h2 id="lint-title">{{ "Lint hooks"|t }}</h2>
-        </div>
-        <p class="dash-caption">{% set _i202 %}<code>.pre-commit-config.yaml</code>{% endset %}{{ "{0}, against the newest revision the fleet runs for {1}."|t(_i202, (version)) }}</p>
-        <table class="dash-rank">
-            <thead>
-                <tr>
-                    <th>{{ "Hook"|t }}</th>
-                    <th>{{ "Revision"|t }}</th>
-                    <th>{{ "Fleet newest"|t }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for l in linters %}
-                <tr>
-                    <td class="dash-name" title="{{ l.repo }}"><a href="{{ l.repo }}" target="_blank" rel="noopener">{{ l.hook }}</a></td>
-                    <td>{% if l.newest %}<span class="dash-flag">{{ l.rev[:12] }}</span>{% else %}{{ l.rev[:12] }}{% endif %}</td>
-                    <td class="dash-meta">{{ l.newest and l.newest[:12] or 'this one' }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </section>
-    <section aria-labelledby="config-title">
-        <div class="section-heading">
-            <h2 id="config-title">{{ "Configuration"|t }}</h2>
-        </div>
-        <dl class="spec-sheet">
-            <dt>{{ "Template"|t }}</dt>
-            <dd>{% if p.project.template_src %}<code>{{ p.project.template_src }}</code> at <code>{{ p.project.template_commit }}</code>{% else %}-{% endif %}</dd>
-            <dt>{{ "Base image"|t }}</dt>
-            <dd>{% if p.project.base_image %}<code>{{ p.project.base_image }}</code>{% else %}-{% endif %}</dd>
-            {% for key, value in answers | items %}
-            <dt>{{ key | replace('_', ' ') }}</dt>
-            <dd>{{ value }}</dd>
+{% if advisories %}
+<section id="security" aria-labelledby="security-title">
+    <div class="section-heading">
+        <h2 id="security-title">{{ "Security"|t }}</h2>
+        <p>{% set _i210 %}<code>pip.txt</code>{% endset %}{% set _i211 %}<a href="/osv">{{ "Vulnerabilities"|t }}</a>{% endset %}{{ "What PyPI reports for the exact pins of {0} (the addons' own Python dependencies are on {1})."|t(_i210, _i211) }}</p>
+    </div>
+    <div class="panel">
+    <table class="dash-rank prj-advisories">
+        <thead><tr><th>{{ "Pin"|t }}</th><th class="dash-num">{{ "Advisories"|t }}</th><th>{{ "Upgrade to"|t }}</th><th>{{ "Advisory"|t }}</th></tr></thead>
+        <tbody>
+            {% for g in advisories %}
+            <tr>
+                <td><code>{{ g.package }}=={{ g.version }}</code></td>
+                <td class="dash-num"><span class="dash-flag is-danger">{{ g.items | length }}</span></td>
+                <td>{% if g.fix %}<code>&gt;={{ g.fix }}</code>{% else %}<span class="dash-flag is-danger">{{ "no fix"|t }}</span>{% endif %}</td>
+                <td class="dash-name">
+                    <details class="prj-fold">
+                        <summary>{% for a in g.items[:3] %}{{ a.id }}{% if not loop.last %}, {% endif %}{% endfor %}{% if g.items | length > 3 %} …{% endif %}</summary>
+                        <ul class="prj-advisory-list">
+                            {% for a in g.items %}
+                            <li><a href="https://osv.dev/vulnerability/{{ a.id | urlencode }}" target="_blank" rel="noopener">{{ a.id }}</a> <span class="dash-meta">{{ a.fixed_in or ("no fix"|t) }}</span><br><span class="dash-meta">{{ a.summary }}</span></li>
+                            {% endfor %}
+                        </ul>
+                    </details>
+                </td>
+            </tr>
             {% endfor %}
-        </dl>
-    </section>
-    {% if template_log %}
-    <section aria-labelledby="changes-title">
-        <div class="section-heading">
-            <h2 id="changes-title">{% set _i205 %}<code>{{ p.project.template_commit }}</code>{% endset %}{{ "Template changes since {0}"|t(_i205) }}</h2>
+        </tbody>
+    </table>
+    </div>
+</section>
+{% endif %}
+
+<section id="build" aria-labelledby="build-title">
+    <div class="section-heading">
+        <h2 id="build-title">{{ "Build"|t }}</h2>
+        <p>{{ "Template, image, lint hooks and system dependencies."|t }}</p>
+    </div>
+    <div class="dash-report">
+        <div>
+            <h3 class="subsection-title">{{ "Configuration"|t }}</h3>
+            <dl class="prj-config">
+                <dt>{{ "Template"|t }}</dt>
+                <dd>{% if p.project.template_src %}<code>{{ p.project.template_src | replace("https://", "") }}</code> @ <code>{{ p.project.template_commit }}</code>{% else %}-{% endif %}</dd>
+                <dt>{{ "Base image"|t }}</dt>
+                <dd>{% if p.project.base_image %}<code>{{ p.project.base_image }}</code>{% else %}-{% endif %}</dd>
+                {% for key, value in answers | items %}
+                <dt>{{ key | replace('_', ' ') | capitalize }}</dt>
+                <dd>{{ value }}</dd>
+                {% endfor %}
+            </dl>
+            {% if template_log %}
+            <details class="prj-fold">
+                <summary>{% set _i205 %}<code>{{ p.project.template_commit }}</code>{% endset %}{{ "Template changes since {0}"|t(_i205) }} <span class="badge text-bg-warning">{{ p.project.template_behind | num }}</span></summary>
+                {% if template_log | length < p.project.template_behind %}<p class="prj-note">{{ "The newest {0}."|t((template_log | length)) }}</p>{% endif %}
+                <ul class="prj-log">
+                    {% for hash, subject in template_log %}
+                    <li><code>{{ hash }}</code> {{ subject }}</li>
+                    {% endfor %}
+                </ul>
+            </details>
+            {% endif %}
         </div>
-        <p class="dash-caption">{% set _i206 %}<code>copier update</code>{% endset %}{{ "What a {0} would bring"|t(_i206) }}{% if template_log | length < p.project.template_behind %}: the newest {{ template_log | length }} of {{ p.project.template_behind | num }} commits{% endif %}.</p>
-        <ul class="prj-log">
-            {% for hash, subject in template_log %}
-            <li><code>{{ hash }}</code> {{ subject }}</li>
-            {% endfor %}
-        </ul>
-    </section>
-    {% endif %}
-    <section aria-labelledby="deps-title">
-        <div class="section-heading">
-            <h2 id="deps-title">{{ "System dependencies"|t }}</h2>
-        </div>
-        <p class="dash-caption">{% set _i208 %}<code>odoo/custom/dependencies</code>{% endset %}{{ "{0}, installed in the image on top of the addons' own."|t(_i208) }}</p>
-        {% if dependencies %}
-        <dl class="spec-sheet">
+        <div>
+            <h3 class="subsection-title">{{ "Lint hooks"|t }}</h3>
+            <table class="dash-rank">
+                <thead><tr><th>{{ "Hook"|t }}</th><th>{{ "Revision"|t }}</th><th>{{ "Fleet newest"|t }}</th></tr></thead>
+                <tbody>
+                    {% for l in linters %}
+                    <tr>
+                        <td class="dash-name" title="{{ l.repo }}"><a href="{{ l.repo }}" target="_blank" rel="noopener">{{ l.hook }}</a></td>
+                        <td>{% if l.newest %}<span class="dash-flag">{{ l.rev[:12] }}</span>{% else %}{{ l.rev[:12] }}{% endif %}</td>
+                        <td class="dash-meta">{% if l.newest %}{{ l.newest[:12] }}{% else %}<span class="material-icons prj-check" title="{{ 'this one'|t }}">check</span>{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <h3 class="subsection-title">{{ "System dependencies"|t }}</h3>
+            {% if dependencies %}
             {% for kind, lines in dependencies | items %}
-            <dt>{{ kind }} <span class="dash-meta">({{ lines | length }})</span></dt>
-            <dd class="prj-deps">{% for line in lines %}<code>{{ line }}</code>{% endfor %}</dd>
+            <details class="prj-fold"{% if lines | length <= 6 %} open{% endif %}>
+                <summary><code>{{ kind }}</code> <span class="badge text-bg-secondary">{{ lines | length }}</span></summary>
+                <div class="prj-tags">{% for line in lines %}<code>{{ line }}</code>{% endfor %}</div>
+            </details>
             {% endfor %}
-        </dl>
-        {% else %}
-        <p class="dash-caption">{{ "None."|t }}</p>
-        {% endif %}
-        {% if advisories %}
-        <h3 class="subsection-title" id="advisories">{{ "Advisories"|t }}</h3>
-        <p class="dash-caption">{% set _i210 %}<code>pip.txt</code>{% endset %}{% set _i211 %}<a href="/osv">{{ "Vulnerabilities"|t }}</a>{% endset %}{{ "What PyPI reports for the exact pins of {0} (the addons' own Python dependencies are on {1})."|t(_i210, _i211) }}</p>
-        <table class="dash-rank">
-            <thead>
-                <tr>
-                    <th>{{ "Pin"|t }}</th>
-                    <th>{{ "Advisory"|t }}</th>
-                    <th>{{ "Fixed in"|t }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for a in advisories %}
-                <tr>
-                    <td><code>{{ a.package }}=={{ a.version }}</code></td>
-                    <td class="dash-name" title="{{ a.summary }}"><a href="https://osv.dev/vulnerability/{{ a.id | urlencode }}" target="_blank" rel="noopener">{{ a.id }}</a> <span class="dash-meta">{{ a.summary }}</span></td>
-                    <td>{% if a.fixed_in %}{{ a.fixed_in }}{% else %}<span class="dash-flag">{{ "no fix"|t }}</span>{% endif %}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% endif %}
-    </section>
-</div>
+            {% else %}
+            <p class="prj-note">{{ "None."|t }}</p>
+            {% endif %}
+        </div>
+    </div>
+</section>
 
 <section id="addons" aria-labelledby="addons-title">
     <div class="section-heading">
         <h2 id="addons-title">{{ "Addons"|t }}</h2>
+        <p>{% if next %}{{ "addons.yaml, and whether each one exists in {0} (by name or OpenUpgrade rename) or is in a migration PR."|t((next)) }}{% else %}addons.yaml{% endif %}</p>
     </div>
     <div class="prj-toolbar">
-        <p class="dash-caption"><code>addons.yaml</code>{% if next %}, and whether each one exists in {{ next }} (under its name or one OpenUpgrade renamed it to) or is in a migration PR{% endif %}.</p>
+        {% if next %}
+        {#- `projects.mjs` filters rows on `data-version`: here it holds the addon's status. #}
+        <ul class="nav nav-pills prj-status" id="projects-versions" aria-label="{{ 'Filter by status'|t }}">
+            <li class="nav-item"><button type="button" class="nav-link active" data-version="">{{ "All"|t }} <span class="badge text-bg-secondary">{{ addon_total }}</span></button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-version="ok">{{ "In {0}"|t((next)) }} <span class="badge text-bg-secondary">{{ ok_count }}</span></button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-version="pr">{{ "In PR"|t }} <span class="badge text-bg-secondary">{{ pr_count }}</span></button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-version="missing">{{ "Not in {0}"|t((next)) }} <span class="badge text-bg-secondary">{{ addons | length - ok_count - pr_count - wildcard }}</span></button></li>
+        </ul>
+        {% endif %}
+        {% set sec_count = addons | selectattr("sec_errors") | list | length + addons | rejectattr("sec_errors") | selectattr("sec_warnings") | list | length %}
+        {% if sec_count %}
+        {#- `projects.mjs` keeps rows whose `data-flags` has every pressed flag. #}
+        <div class="prj-chips m-0" id="projects-flags">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-flag="security" aria-pressed="false"><span class="material-icons" aria-hidden="true">shield</span> {{ "Security findings"|t }} <span class="badge text-bg-secondary">{{ sec_count }}</span></button>
+        </div>
+        {% endif %}
         <input type="search" class="form-control form-control-sm" id="projects_search" placeholder="{{ 'Filter by addon or repository'|t }}" aria-label="{{ 'Filter addons'|t }}" autocomplete="off">
     </div>
     <table class="dash-rank" id="projects-table">
@@ -307,24 +371,34 @@
             <tr>
                 <th>{{ "Addon"|t }}</th>
                 <th>{{ "Repository"|t }}</th>
-                {% if next %}<th>{{ next }}</th>{% endif %}
+                {% for mods in installed %}{% if mods %}<th title="{{ 'Installed in the instance'|t }}">{{ envs[loop.index0][1]|t }}</th>{% endif %}{% endfor %}
+                {% if next %}<th title="{{ 'Whether the addon exists in {0}, not whether it is installed'|t((next)) }}">{{ "In {0}"|t((next)) }}</th>{% endif %}
             </tr>
         </thead>
         <tbody>
             {% for a in addons %}
-            <tr data-search="{{ (a.technical_name ~ ' ' ~ a.repo) | lower }}">
+            <tr data-search="{{ (a.technical_name ~ ' ' ~ a.repo) | lower }}" data-flags="{{ 'security' if a.sec_errors or a.sec_warnings }}" data-version="{% if a.technical_name == '*' %}{% elif a.in_next %}ok{% elif a.pr %}pr{% else %}missing{% endif %}">
                 <td class="dash-name">
                     {%- if a.technical_name == '*' %}<span class="dash-meta">{{ "every addon"|t }}</span>
                     {%- elif a.org_name %}<a href="/module/{{ a.org_name | urlencode }}/{{ a.technical_name | urlencode }}" title="{{ a.technical_name }}">{{ a.technical_name }}</a>
+                    {%- if a.sec_errors or a.sec_warnings %} <a class="prj-sec{{ ' is-danger' if a.sec_errors }}" href="/module/{{ a.org_name | urlencode }}/{{ a.technical_name | urlencode }}" title="{{ '{0} grave and {1} minor static-analysis findings; not a security audit'|t((a.sec_errors), (a.sec_warnings)) }}"><span class="material-icons" aria-hidden="true">{{ 'gpp_bad' if a.sec_errors else 'shield' }}</span>{{ a.sec_errors if a.sec_errors else a.sec_warnings }}</a>{% endif %}
                     {%- else %}<span title="{{ 'Not collected at {0}'|t((version)) }}">{{ a.technical_name }}</span>{% endif -%}
                 </td>
                 <td class="dash-meta">{{ a.repo }}</td>
+                {% for mods in installed if mods %}
+                <td>
+                    {%- if a.technical_name == '*' %}
+                    {%- elif mods[a.technical_name] == 'installed' %}<span class="material-icons prj-check" title="{{ 'Installed'|t }}">check</span>
+                    {%- elif mods[a.technical_name] %}<span class="badge text-bg-warning">{{ mods[a.technical_name] }}</span>
+                    {%- else %}<span class="dash-meta" title="{{ 'Not installed'|t }}">—</span>{% endif -%}
+                </td>
+                {% endfor %}
                 {% if next %}
                 <td>
                     {%- if a.technical_name == '*' %}
-                    {%- elif a.in_next %}<span class="prj-ok">{{ "Available"|t }}</span>
-                    {%- elif a.pr %}<a class="dash-flag" href="{{ a.pr.url }}" target="_blank" rel="noopener" title="{{ a.pr.title }}">PR #{{ a.pr.prid }}</a>
-                    {%- else %}<span class="dash-meta">{{ "Missing"|t }}</span>{% endif -%}
+                    {%- elif a.in_next %}<span class="badge prj-badge-ok">{{ "Migrated"|t }}</span>
+                    {%- elif a.pr %}<a class="badge text-bg-warning" href="{{ a.pr.url }}" target="_blank" rel="noopener" title="{{ a.pr.title }}">PR #{{ a.pr.prid }}</a>
+                    {%- else %}<span class="badge prj-badge-muted">{{ "Not migrated"|t }}</span>{% endif -%}
                 </td>
                 {% endif %}
             </tr>
@@ -333,4 +407,5 @@
     </table>
     <p class="dash-caption" id="projects-no-match" hidden>{{ "No addon matches the filter."|t }}</p>
 </section>
+</mirlo-projects>
 {% endblock %}

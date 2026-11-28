@@ -231,6 +231,7 @@ pub fn get_minijinja_context(req: &HttpRequest) -> Value {
         PROJECTS_ENABLED => SERVER_CONFIG.get_projects_enabled(),
         AUTH_ENABLED => SERVER_CONFIG.get_auth_enabled(),
         MCP_URL => SERVER_CONFIG.get_mcp_url().clone(),
+        API_ENABLED => SERVER_CONFIG.get_api_enabled(),
         SEO_ENABLED => SERVER_CONFIG.get_seo_enabled(),
         SEMANTIC_SEARCH_ENABLED => SERVER_CONFIG.get_semantic_search_enabled(),
         HEALTH_SCORE_ENABLED => SERVER_CONFIG.get_health_score_enabled(),

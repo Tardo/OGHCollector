@@ -3,7 +3,7 @@
 {% block base_head_content %}
 {{ super() }}
 
-    <link rel="prefetch" href="/api" />
+    {% if API_ENABLED %}<link rel="prefetch" href="/api" />{% endif %}
     <link rel="prefetch" href="/modules" />
     <link rel="prefetch" href="/favorites" />
     <link rel="prefetch" href="/atlas" />
@@ -114,7 +114,7 @@
                 </ul>
                 <div class="app-nav-group dev-only">{{ "Developer"|t }}</div>
                 <ul class="dev-only">
-                    {{ nav_item("/api", "api", "REST API", page_name == 'api') }}
+                    {% if API_ENABLED %}{{ nav_item("/api", "api", "REST API", page_name == 'api') }}{% endif %}
                     {% if MCP_INFO_ENABLED %}
                     {{ nav_item("/mcp", "smart_toy", "MCP server", page_name == 'mcp_info') }}
                     {% endif %}
