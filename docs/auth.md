@@ -65,8 +65,10 @@ as headers, and `oghserver` trusts them only when the request comes from `truste
      staff: [mycompany, oca]
    ```
 
-   With `auth_enabled` the selector offers only the user's workspaces (plus `default_workspace`),
-   a cookie naming another one falls back to `default_workspace`, and pages are sent
+   With `auth_enabled` the selector offers only the user's workspaces (plus `default_workspace`,
+   and only when there is more than it), a cookie naming another one falls back to
+   `default_workspace`, which lists the repositories without workspaces plus those of every
+   workspace the user may use (a user with no mapped group: only the former), and pages are sent
    `Cache-Control: private`. Identity headers from any other peer are dropped.
 
 2. **oauth2-proxy** (example for GitLab as OIDC provider)

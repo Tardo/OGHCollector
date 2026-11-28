@@ -7,7 +7,9 @@
 //! `web::Data<Pool>` (everything); `OwnAreaPool` (overview, modules, migration) drops the
 //! shared repositories too, leaving only the workspace's own (a workspace with none, like auth's
 //! `default_workspace`, gets the shared view instead of an empty one), so a dependency on a module
-//! of another workspace still resolves and its page still opens.
+//! of another workspace still resolves and its page still opens. Under auth, `default_workspace`
+//! is everything the user may see: the shared repositories plus those of every allowed workspace
+//! (`scope`).
 use actix_web::{dev::Payload, error::ErrorInternalServerError, web, FromRequest, HttpRequest};
 use cached::{proc_macro::cached, stores::TimedCache};
 use std::collections::HashMap;
@@ -164,6 +166,16 @@ pub fn current(req: &HttpRequest) -> Option<String> {
     }
 }
 
+/// What the visitor's pools filter on: `current`, except that under auth `default_workspace`
+/// stands for every workspace the user may use (`a,b,...`).
+fn scope(req: &HttpRequest) -> Option<String> {
+    let ws = current(req)?;
+    match allowed(req) {
+        Some(a) if ws == SERVER_CONFIG.get_default_workspace() => Some(a.join(",")),
+        _ => Some(ws),
+    }
+}
+
 /// Read pool of the visitor's workspace (every repository without one).
 pub struct AreaPool {
     pool: Pool,
@@ -193,7 +205,7 @@ impl FromRequest for AreaPool {
         let Some(workspaces) = req.app_data::<web::Data<Workspaces>>() else {
             return ready(Err(ErrorInternalServerError("Workspaces not configured")));
         };
-        let workspace = current(req);
+        let workspace = scope(req);
         ready(Ok(AreaPool {
             pool: workspaces.pool(workspace.as_deref(), false),
             key: workspace.unwrap_or_default(),
@@ -220,7 +232,7 @@ impl FromRequest for OwnAreaPool {
         let Some(workspaces) = req.app_data::<web::Data<Workspaces>>() else {
             return ready(Err(ErrorInternalServerError("Workspaces not configured")));
         };
-        let workspace = current(req);
+        let workspace = scope(req);
         let (own, key) = own_view(workspace.as_deref(), &workspaces.names());
         ready(Ok(OwnAreaPool(AreaPool {
             pool: workspaces.pool(workspace.as_deref(), own),

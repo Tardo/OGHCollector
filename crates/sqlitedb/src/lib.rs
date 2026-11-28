@@ -70,7 +70,11 @@ impl CustomizeConnection<SqliteConnection, R2d2Error> for ReadCustomizer {
 /// use the plain read pool instead. A repository without
 /// `gh_repository_workspace` rows is in every workspace.
 fn workspace_views(ws: &str, own: bool) -> String {
-    let ws = ws.replace('\'', "''");
+    let ws = ws
+        .split(',')
+        .map(|w| format!("'{}'", w.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(",");
     // `own`: only repositories explicitly assigned to `ws`, not the shared ones.
     let shared = if own {
         ""
@@ -81,7 +85,7 @@ fn workspace_views(ws: &str, own: bool) -> String {
     format!(
         "CREATE TEMP VIEW gh_repository AS SELECT * FROM main.gh_repository AS r \
          WHERE {shared}EXISTS (SELECT 1 FROM main.gh_repository_workspace AS w \
-                       WHERE w.gh_repository_id = r.id AND w.workspace = '{ws}'); \
+                       WHERE w.gh_repository_id = r.id AND w.workspace IN ({ws})); \
          CREATE TEMP VIEW gh_organization AS SELECT * FROM main.gh_organization \
          WHERE id IN (SELECT gh_organization_id FROM temp.gh_repository); \
          CREATE TEMP VIEW module AS SELECT * FROM main.module \
@@ -119,7 +123,8 @@ pub fn new_read_pool(db_path: &str, max_size: u32) -> Pool {
 }
 
 /// Read pool whose connections only see the repositories (and their
-/// organizations and modules) of workspace `ws`: see `workspace_views`.
+/// organizations and modules) of workspace `ws`, or of any of `a,b` (workspace
+/// names have no commas): see `workspace_views`.
 ///
 /// `own`: leave out the repositories shared by every workspace (OCA, Odoo...).
 pub fn new_workspace_read_pool(db_path: &str, max_size: u32, ws: &str, own: bool) -> Pool {
@@ -193,6 +198,8 @@ mod tests {
         assert_eq!(names(&x), ["mod_a", "mod_c"]);
         let y = super::new_workspace_read_pool(db, 1, "y", false);
         assert_eq!(names(&y), ["mod_b", "mod_c"]);
+        let xy = super::new_workspace_read_pool(db, 1, "x,y", false);
+        assert_eq!(names(&xy), ["mod_a", "mod_b", "mod_c"]);
         // `own`: the repository without workspaces (mod_c) is left out.
         assert_eq!(
             names(&super::new_workspace_read_pool(db, 1, "x", true)),
