@@ -128,7 +128,9 @@ Each job also refreshes the open pull/merge requests of its repositories and ver
 source's `pull_requests` says:
 
 - `migration` (default, meant for public sources like OCA and Odoo): only requests on an OCA port
-  branch (`18.0-mig-<module>`), with their CI. Nothing is fetched nor analyzed.
+  branch (`18.0-mig-<module>`) or new-module branch (`18.0-add-<module>`, a port when another
+  version already has the module), plus fix/improvement branches (`18.0-fix-<module>-...`,
+  `18.0-imp-...`) of a module the repository has at that version, with their CI. Nothing is fetched nor analyzed.
 - `full` (meant for your own repositories): every request. It's mapped to the modules it changes
   (from its diff, no extra API calls) and each module is analyzed at the request's head with the
   same rules as merged code; its code is never checked out in the shared clone, only extracted into

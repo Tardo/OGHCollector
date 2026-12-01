@@ -378,6 +378,24 @@ pub fn get_by_technical_name(
         .expect("DB error in module::get_by_technical_name")
 }
 
+/// Whether `technical_name` is stored at any version other than `version_odoo`
+/// (any repository).
+pub fn exists_in_other_version(
+    conn: &mut SqliteConnection,
+    technical_name: &str,
+    version_odoo: i32,
+) -> bool {
+    diesel::select(diesel::dsl::exists(
+        module::table.filter(
+            module::technical_name
+                .eq(technical_name)
+                .and(module::version_odoo.ne(version_odoo)),
+        ),
+    ))
+    .get_result(conn)
+    .expect("DB error in module::exists_in_other_version")
+}
+
 pub fn get_by_technical_name_odoo_version(
     conn: &mut SqliteConnection,
     modules: &[String],

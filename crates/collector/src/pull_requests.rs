@@ -2,8 +2,11 @@
 //! Open PRs/MRs of a collected repository and version. Per source
 //! (`collector.yaml` `pull_requests`):
 //! - `migration` (default; OCA/Odoo-style public data): only PRs on an OCA
-//!   port branch (`{version}-mig-{module}`), stored with their CI, nothing
-//!   fetched nor analyzed.
+//!   port branch (`{version}-mig-{module}`) or new-module branch
+//!   (`{version}-add-{module}`, a port when another version has the module),
+//!   plus fixes/improvements (`{version}-fix|imp-{module}-...`) of a module
+//!   the repo has at that version (not ports: `is_new` false), stored with
+//!   their CI, nothing fetched nor analyzed.
 //! - `full` (your own repos): every PR, stored with CI, labels and head,
 //!   mapped to the modules it changes (a local `git diff`, no API calls), and
 //!   each changed module analyzed at the PR head the same way a merged one is
@@ -20,7 +23,8 @@
 //!
 //! Open PRs/MRs of the job's branch, run per repo after the modules are saved. Per source
 //! `pull_requests` (collector.yaml; 5th job arg, so webhook jobs keep it): `migration` (default,
-//! OCA/Odoo = public data) = only `extract_migration_module_name` branches, link row `is_new` from
+//! OCA/Odoo = public data) = only `extract_migration_module_name` / `extract_add_module_name` branches
+//! (+ `extract_change_module_name` ones of a stored module, `is_new` false), link row `is_new` from
 //! the branch name, no fetch/analysis/`pull_request` events (the old behavior); `full` (private
 //! repos) = everything below. A full→migration switch drops still-open untracked PRs quietly
 //! (`delete_by_ids`), not as "closed". Listing via `GitClient::get_open_pull_requests` (`None` on
@@ -94,8 +98,8 @@ pub struct RepoPrs<'a> {
     pub deps: &'a Deps<'a>,
 }
 
-/// OCA migration convention: head branch `{version}-mig-{module_technical_name}`,
-/// optionally followed by a `-{discard}` suffix (e.g. `16.0-mig-sale_commission-wip`).
+/// OCA migration convention: head branch `{version}-mig-{module_technical_name}`
+/// (`mig` in any case), optionally followed by a `-{discard}` suffix (e.g. `16.0-mig-sale_commission-wip`).
 /// Returns the module technical name if it matches.
 ///
 /// Odoo technical names never contain `-`, only `_`. So if the captured tail
@@ -108,8 +112,30 @@ pub struct RepoPrs<'a> {
 /// name. Add a real module-name lookup if this proves common in practice.
 pub fn extract_migration_module_name(head_ref: &str) -> Option<String> {
     static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[0-9]+\.[0-9]+-mig-(.+)$").unwrap());
-    RE.captures(head_ref).and_then(|caps| caps.get(1)).map(|m| {
+        LazyLock::new(|| Regex::new(r"^[0-9]+\.[0-9]+-(?i:mig)-(.+)$").unwrap());
+    branch_module_name(&RE, head_ref)
+}
+
+/// Same as `extract_migration_module_name` for `{version}-add-{module}`: a
+/// new module, or a port pushed as an `add` (the module exists at another
+/// version; the caller tells them apart).
+pub fn extract_add_module_name(head_ref: &str) -> Option<String> {
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[0-9]+\.[0-9]+-(?i:add)-(.+)$").unwrap());
+    branch_module_name(&RE, head_ref)
+}
+
+/// OCA fix/improvement branch `{version}-fix-{module}[-{free text}]` (or
+/// `imp`, any case): the module is the text up to the first `-` (technical
+/// names never have one). Only a guess: the caller checks the module exists.
+pub fn extract_change_module_name(head_ref: &str) -> Option<String> {
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[0-9]+\.[0-9]+-(?i:fix|imp)-([^-]+)").unwrap());
+    RE.captures(head_ref).map(|caps| caps[1].to_string())
+}
+
+fn branch_module_name(re: &Regex, head_ref: &str) -> Option<String> {
+    re.captures(head_ref).and_then(|caps| caps.get(1)).map(|m| {
         let raw = m.as_str();
         if raw.contains('_') {
             raw.rsplit_once('-')
@@ -142,8 +168,23 @@ pub async fn collect(c: &RepoPrs<'_>, conn: &mut SqliteConnection, budget: &mut 
     // (listing, row before this run, row now) of every tracked PR.
     let mut tracked = Vec::with_capacity(listed.len());
     for info in &listed {
+        // Both bring the module to the branch (`is_new`), as `full` sees them.
         let migration_module = extract_migration_module_name(&info.head_ref);
-        if !c.full && migration_module.is_none() {
+        let added_module = migration_module
+            .is_none()
+            .then(|| extract_add_module_name(&info.head_ref))
+            .flatten();
+        let branch_module = migration_module.as_ref().or(added_module.as_ref());
+        // A fix/improvement of a module this repo has at this version.
+        let changed_module = branch_module
+            .is_none()
+            .then(|| extract_change_module_name(&info.head_ref))
+            .flatten()
+            .filter(|name| {
+                models::module::get_by_technical_name(conn, name, &c.version_odoo, &c.gh_repo_id)
+                    .is_some()
+            });
+        if !c.full && branch_module.is_none() && changed_module.is_none() {
             continue;
         }
         let prev = models::pull_request::get_by_repository_prid(conn, &c.gh_repo_id, &info.number)
@@ -184,7 +225,7 @@ pub async fn collect(c: &RepoPrs<'_>, conn: &mut SqliteConnection, budget: &mut 
         .unwrap();
         // `migration` sources: the module comes from the branch name, and only
         // the (old) migration events are logged.
-        if let (false, Some(module), None) = (c.full, &migration_module, &before) {
+        if let (false, Some(module), None) = (c.full, branch_module, &before) {
             models::pull_request_module::replace_for_pull_request(
                 conn,
                 pr.id,
@@ -204,6 +245,19 @@ pub async fn collect(c: &RepoPrs<'_>, conn: &mut SqliteConnection, budget: &mut 
                 repo_name,
                 &c.version_odoo,
             );
+        }
+        if let (false, Some(module), None) = (c.full, &changed_module, &before) {
+            models::pull_request_module::replace_for_pull_request(
+                conn,
+                pr.id,
+                &[NewPullRequestModule {
+                    pull_request_id: pr.id,
+                    module_technical_name: module,
+                    is_new: false,
+                    analysis: None,
+                }],
+            )
+            .unwrap();
         }
         if let (true, Some(before), Some(ci)) = (c.full, &before, pr.ci_status.as_deref()) {
             if is_final(Some(ci)) && before.ci_status.as_deref() != Some(ci) {
@@ -584,6 +638,41 @@ mod tests {
         assert_eq!(extract_migration_module_name("master"), None);
         assert_eq!(extract_migration_module_name("16.0-mig-"), None);
         assert_eq!(extract_migration_module_name("mig-sale_commission"), None);
+    }
+
+    #[test]
+    fn test_extract_add_module_name() {
+        assert_eq!(
+            extract_add_module_name("16.0-add-sale_commission-wip"),
+            Some("sale_commission".to_string())
+        );
+        assert_eq!(
+            extract_add_module_name("18.0-ADD-sale_product_catalog"),
+            Some("sale_product_catalog".to_string())
+        );
+        assert_eq!(
+            extract_migration_module_name("18.0-MIG-sale_commission"),
+            Some("sale_commission".to_string())
+        );
+        assert_eq!(extract_add_module_name("16.0-mig-sale_commission"), None);
+        assert_eq!(
+            extract_migration_module_name("16.0-add-sale_commission"),
+            None
+        );
+    }
+
+    #[test]
+    fn test_extract_change_module_name() {
+        assert_eq!(
+            extract_change_module_name("18.0-fix-sale_exception-keep-su"),
+            Some("sale_exception".to_string())
+        );
+        assert_eq!(
+            extract_change_module_name("19.0-IMP-sale_order_lot_selection"),
+            Some("sale_order_lot_selection".to_string())
+        );
+        assert_eq!(extract_change_module_name("18.0-fix-"), None);
+        assert_eq!(extract_change_module_name("18.0-mig-sale_exception"), None);
     }
 
     #[test]

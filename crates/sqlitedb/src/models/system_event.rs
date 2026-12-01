@@ -401,8 +401,15 @@ pub fn register_new_migration_pr(
     version_odoo: &u8,
 ) -> QueryResult<Model> {
     let version_odoo_str = odoo_version_u8_to_string(version_odoo);
+    // No other version has the module: a new one, not a port.
+    let port = super::module::exists_in_other_version(
+        conn,
+        module_technical_name,
+        i32::from(*version_odoo),
+    );
+    let what = if port { "migration" } else { "new module" };
     let msg = format!(
-        "New migration PR #{prid} \"{pr_name}\" opened for '{module_technical_name}' in '{repo_name}' [{version_odoo_str}]"
+        "New {what} PR #{prid} \"{pr_name}\" opened for '{module_technical_name}' in '{repo_name}' [{version_odoo_str}]"
     );
     add(conn, "migration_pr", SEVERITY_INFO, &msg)
 }
@@ -417,9 +424,16 @@ pub fn register_closed_migration_pr(
     merged: bool,
 ) -> QueryResult<Model> {
     let version_odoo_str = odoo_version_u8_to_string(version_odoo);
+    // No other version has the module: a new one, not a port.
+    let port = super::module::exists_in_other_version(
+        conn,
+        module_technical_name,
+        i32::from(*version_odoo),
+    );
     let how = if merged { "merged" } else { "closed" };
+    let what = if port { "Migration" } else { "New module" };
     let msg = format!(
-        "Migration PR #{prid} \"{pr_name}\" for '{module_technical_name}' in '{repo_name}' [{version_odoo_str}] {how}"
+        "{what} PR #{prid} \"{pr_name}\" for '{module_technical_name}' in '{repo_name}' [{version_odoo_str}] {how}"
     );
     add(conn, "migration_pr", SEVERITY_INFO, &msg)
 }

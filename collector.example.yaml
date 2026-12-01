@@ -31,7 +31,10 @@
 #             `source` share the union. Dependencies on modules of other
 #             workspaces are still resolved and their pages still open.
 #   pull_requests: migration (default) tracks only OCA port branches
-#             (`18.0-mig-<module>`), nothing analyzed; full tracks every open
+#             (`18.0-mig-<module>`) and new-module ones (`18.0-add-<module>`,
+#             a port when another version has it) plus fix/imp ones
+#             (`18.0-fix-<module>-...`) of a collected module, nothing
+#             analyzed; full tracks every open
 #             PR/MR, maps it to the modules it changes and analyzes them at
 #             its head. Meant for your own repos (pair it with webhooks).
 #   workflows: workflows run on each of its modules (default: [default];
