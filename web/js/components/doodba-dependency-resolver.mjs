@@ -15,9 +15,27 @@ import {t} from '@app/utils/i18n';
 const DROPPED = new Set(['lost', 'later']);
 // ...and those where another module stands in its place (`into`).
 const REPLACED = new Set(['renamed', 'merged']);
+// Odoo core, always in repos.yaml (doodba's own `./odoo` entry).
+const ODOO_REPO = `./odoo:
+  defaults:
+    # Shallow repositories ($DEPTH_DEFAULT=1) are faster & thinner
+    # You may need a bigger depth when merging PRs (use $DEPTH_MERGE
+    # for a sane value of 100 commits)
+    depth: $DEPTH_DEFAULT
+  remotes:
+    ocb: https://github.com/OCA/OCB.git
+    odoo: https://github.com/odoo/odoo.git
+    openupgrade: https://github.com/OCA/OpenUpgrade.git
+  target: ocb $ODOO_VERSION
+  merges:
+    - ocb $ODOO_VERSION
+    # Example of a merge of the PR with the number <PR>
+    # - oca refs/pull/<PR>/head
+`;
 
 class DoodbaDependencyResolver extends Component {
   #el_search_select_ver = null;
+  #el_include_core = null;
   #el_drag_panel = null;
   #el_result = null;
   #el_result_odoo = null;
@@ -57,6 +75,7 @@ class DoodbaDependencyResolver extends Component {
 
   async onWillStart() {
     await super.onWillStart(...arguments);
+    this.#el_include_core = this.queryId('doodba_dep_resolver_include_core');
     this.#el_search_select_ver = this.queryId(
       'doodba_dep_resolver_search_select_ver',
     );
@@ -122,8 +141,9 @@ class DoodbaDependencyResolver extends Component {
   // written (wildcards, ENV, open PRs, repos we don't collect), except the
   // modules the server says are gone at this version: those are dropped and
   // noted at the top, and a renamed/merged one is replaced by its new name
-  // (resolved by the server, else kept under the old one's key).
-  #makeYaml(data, yaml_data, dropped, replaced) {
+  // (resolved by the server, else kept under the old one's key). Odoo core
+  // modules (`core` keys) only go in when `include_core`.
+  #makeYaml(data, yaml_data, dropped, replaced, core, include_core) {
     const resolved = new Set(Object.values(data).flat());
     const keep = (repo_name, mod_name) => {
       if (!resolved.has(mod_name)) {
@@ -149,6 +169,7 @@ class DoodbaDependencyResolver extends Component {
     }
 
     const sortedGroupedData = Object.keys(data)
+      .filter(key => include_core || !core.has(key))
       .sort()
       .reduce((acc, key) => {
         acc[key] = data[key];
@@ -161,36 +182,40 @@ class DoodbaDependencyResolver extends Component {
     return notes.join('') + yaml.dump(sortedGroupedData, {indent: 2});
   }
 
-  // A remote per resolved repo, plus the PR/MR of every pending module to
-  // merge. Odoo core is left to doodba's own `./odoo` entry; input keys the
+  // Odoo core's `./odoo` entry, then only what doodba can't guess: repos
+  // outside OCA, and repos with a PR/MR of a pending module to merge. A plain
+  // OCA repo needs no entry (doodba defaults to OCA's), and input keys the
   // server couldn't resolve have no known remote (already in your repos.yaml).
-  #makeReposYaml(json_data, odoo_ver) {
+  #makeReposYaml(json_data) {
     const merges = {};
     for (const mod of json_data.unresolved) {
       if (mod.merge_ref) {
         (merges[mod.repository.split('/')[1]] ??= []).push(mod);
       }
     }
-    const lines = [];
+    const blocks = [ODOO_REPO];
     for (const repo of Object.keys(json_data.repos).sort()) {
       const org = json_data.repos[repo];
-      if (org === 'odoo') {
+      if (org === 'odoo' || (org === 'OCA' && !merges[repo])) {
         continue;
       }
-      lines.push(
+      const lines = [
         `${repo}:`,
+        '  defaults:',
+        '    depth: $DEPTH_MERGE',
         '  remotes:',
         `    ${org}: ${json_data.repo_urls[repo]}`,
-        `  target: ${org} ${odoo_ver}`,
+        `  target: ${org} $ODOO_VERSION`,
         '  merges:',
-        `    - ${org} ${odoo_ver}`,
-      );
+        `    - ${org} $ODOO_VERSION`,
+      ];
       // shortcut: assumes the PR/MR is on the repo's remote (same org), true unless two orgs share a repo name.
       for (const mod of merges[repo] ?? []) {
         lines.push(`    - ${org} ${mod.merge_ref}  # ${mod.technical_name}`);
       }
+      blocks.push(lines.map(line => `${line}\n`).join(''));
     }
-    return lines.length ? `${lines.join('\n')}\n` : '';
+    return blocks.join('\n');
   }
 
   // Why a requested module has no row at `odoo_ver` (see the server's
@@ -329,21 +354,29 @@ class DoodbaDependencyResolver extends Component {
             },
           ]),
       );
+      const core = new Set(
+        Object.keys(json_data.repos).filter(
+          repo => json_data.repos[repo] === 'odoo',
+        ),
+      );
       const yaml_txt = this.#makeYaml(
         json_data.odoo,
         yaml_data,
         dropped,
         replaced,
+        core,
+        this.#el_include_core.checked,
       );
       this.#showResults(
         yaml_txt,
-        this.#makeReposYaml(json_data, odoo_ver),
+        this.#makeReposYaml(json_data),
         json_data.pip.join('\n'),
         json_data.bin.join('\n'),
       );
       renderLicenseReview(this.#el_license, json_data.license_review);
       this.#renderUnresolved(json_data.unresolved, dropped, odoo_ver);
       this.#el_search_select_ver.disabled = true;
+      this.#el_include_core.disabled = true;
       setDragPanelProcessing(this.#el_drag_panel, false);
     } catch (_err) {
       showDragPanelError(

@@ -479,6 +479,9 @@ msgstr "Solta aquí o teu addons.yaml, ou fai clic para buscalo, para planificar
 msgid "Drop your addons.yaml here, or click to browse, to resolve its full dependency list."
 msgstr "Solta aquí o teu addons.yaml, ou fai clic para buscalo, para resolver a súa lista completa de dependencias."
 
+msgid "Include Odoo core modules"
+msgstr "Incluír módulos de Odoo core"
+
 msgid "Each card holds its settings:"
 msgstr "Cada tarxeta contén a súa configuración:"
 

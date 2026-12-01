@@ -218,12 +218,17 @@ class DoodbaMigrationPlan extends Component {
     const lines = [];
     for (const repo_name of Object.keys(repos).sort()) {
       const {organization, prs} = repos[repo_name];
+      if (lines.length) {
+        lines.push('');
+      }
       lines.push(`${repo_name}:`);
+      lines.push('  defaults:');
+      lines.push('    depth: $DEPTH_MERGE');
       lines.push('  remotes:');
       lines.push(`    ${organization}: ${step.repo_urls[repo_name]}`);
-      lines.push(`  target: ${organization} ${step.version}`);
+      lines.push(`  target: ${organization} $ODOO_VERSION`);
       lines.push('  merges:');
-      lines.push(`    - ${organization} ${step.version}`);
+      lines.push(`    - ${organization} $ODOO_VERSION`);
       for (const prid of Array.from(prs.keys()).sort((a, b) => a - b)) {
         lines.push(
           `    - ${organization} ${prs.get(prid).merge_ref}  # ${prs.get(prid).technical_name}`,
