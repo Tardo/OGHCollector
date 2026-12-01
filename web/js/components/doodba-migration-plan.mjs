@@ -180,7 +180,11 @@ class DoodbaMigrationPlan extends Component {
         acc[key] = grouped[key].sort();
         return acc;
       }, {});
-    return yaml.dump(sorted, {indent: 2});
+    const notes = step.renamed.map(
+      r =>
+        `# replaced: ${r.technical_name}: ${r.merged ? 'merged into' : 'renamed to'} ${r.into} in ${r.odoo_version}\n`,
+    );
+    return notes.join('') + yaml.dump(sorted, {indent: 2});
   }
 
   #makeReposYaml(step) {

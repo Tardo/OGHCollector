@@ -12,13 +12,16 @@ import '@scss/components/doodba-dependency-resolver.scss';
 import {t} from '@app/utils/i18n';
 
 // UnresolvedModule statuses meaning the module is gone at that version.
-const DROPPED = new Set(['renamed', 'merged', 'lost', 'later']);
+const DROPPED = new Set(['lost', 'later']);
+// ...and those where another module stands in its place (`into`).
+const REPLACED = new Set(['renamed', 'merged']);
 
 class DoodbaDependencyResolver extends Component {
   #el_search_select_ver = null;
   #el_drag_panel = null;
   #el_result = null;
   #el_result_odoo = null;
+  #el_result_repos = null;
   #el_result_pip = null;
   #el_result_bin = null;
   #el_license = null;
@@ -60,6 +63,7 @@ class DoodbaDependencyResolver extends Component {
     this.#el_drag_panel = this.queryId('doodba_dep_resolver_drag_panel');
     this.#el_result = this.queryId('doodba_dep_resolver_result');
     this.#el_result_odoo = this.queryId('doodba_dep_resolver_result_odoo');
+    this.#el_result_repos = this.queryId('doodba_dep_resolver_result_repos');
     this.#el_result_pip = this.queryId('doodba_dep_resolver_result_pip');
     this.#el_result_bin = this.queryId('doodba_dep_resolver_result_bin');
     this.#el_license = this.queryId('doodba_dep_resolver_license');
@@ -89,6 +93,7 @@ class DoodbaDependencyResolver extends Component {
   async onClickSave() {
     const zip = new JSZip();
     zip.file('addons.yaml', this.#el_result_odoo.value);
+    zip.file('repos.yaml', this.#el_result_repos.value);
     zip.file('pip.txt', this.#el_result_pip.value);
     zip.file('apt.txt', this.#el_result_bin.value);
     const zip_bin = await zip.generateAsync({type: 'blob'});
@@ -102,8 +107,9 @@ class DoodbaDependencyResolver extends Component {
     URL.revokeObjectURL(objURL);
   }
 
-  #showResults(yaml_data, pip_data, bin_data) {
+  #showResults(yaml_data, repos_data, pip_data, bin_data) {
     this.#el_result_odoo.value = yaml_data;
+    this.#el_result_repos.value = repos_data;
     this.#el_result_pip.value = pip_data;
     this.#el_result_bin.value = bin_data;
     this.#el_drag_panel.style.display = 'none';
@@ -115,9 +121,16 @@ class DoodbaDependencyResolver extends Component {
   // found them in. Anything else from the input stays under its own key as
   // written (wildcards, ENV, open PRs, repos we don't collect), except the
   // modules the server says are gone at this version: those are dropped and
-  // noted at the top.
-  #makeYaml(data, yaml_data, dropped) {
+  // noted at the top, and a renamed/merged one is replaced by its new name
+  // (resolved by the server, else kept under the old one's key).
+  #makeYaml(data, yaml_data, dropped, replaced) {
     const resolved = new Set(Object.values(data).flat());
+    const keep = (repo_name, mod_name) => {
+      if (!resolved.has(mod_name)) {
+        resolved.add(mod_name);
+        (data[repo_name] ??= []).push(mod_name);
+      }
+    };
     for (const [repo_name, mod_names] of Object.entries(yaml_data)) {
       if (!Array.isArray(mod_names)) {
         // An emptied repo key is null: never over what was resolved there.
@@ -127,8 +140,10 @@ class DoodbaDependencyResolver extends Component {
         continue;
       }
       for (const mod_name of mod_names) {
-        if (!resolved.has(mod_name) && !dropped.has(mod_name)) {
-          (data[repo_name] ??= []).push(mod_name);
+        if (replaced.has(mod_name)) {
+          keep(repo_name, replaced.get(mod_name).into);
+        } else if (!dropped.has(mod_name)) {
+          keep(repo_name, mod_name);
         }
       }
     }
@@ -139,8 +154,43 @@ class DoodbaDependencyResolver extends Component {
         acc[key] = data[key];
         return acc;
       }, {});
-    const notes = [...dropped.values()].map(note => `# removed: ${note}\n`);
+    const notes = [
+      ...[...dropped.values()].map(note => `# removed: ${note}\n`),
+      ...[...replaced.values()].map(({note}) => `# replaced: ${note}\n`),
+    ];
     return notes.join('') + yaml.dump(sortedGroupedData, {indent: 2});
+  }
+
+  // A remote per resolved repo, plus the PR/MR of every pending module to
+  // merge. Odoo core is left to doodba's own `./odoo` entry; input keys the
+  // server couldn't resolve have no known remote (already in your repos.yaml).
+  #makeReposYaml(json_data, odoo_ver) {
+    const merges = {};
+    for (const mod of json_data.unresolved) {
+      if (mod.merge_ref) {
+        (merges[mod.repository.split('/')[1]] ??= []).push(mod);
+      }
+    }
+    const lines = [];
+    for (const repo of Object.keys(json_data.repos).sort()) {
+      const org = json_data.repos[repo];
+      if (org === 'odoo') {
+        continue;
+      }
+      lines.push(
+        `${repo}:`,
+        '  remotes:',
+        `    ${org}: ${json_data.repo_urls[repo]}`,
+        `  target: ${org} ${odoo_ver}`,
+        '  merges:',
+        `    - ${org} ${odoo_ver}`,
+      );
+      // shortcut: assumes the PR/MR is on the repo's remote (same org), true unless two orgs share a repo name.
+      for (const mod of merges[repo] ?? []) {
+        lines.push(`    - ${org} ${mod.merge_ref}  # ${mod.technical_name}`);
+      }
+    }
+    return lines.length ? `${lines.join('\n')}\n` : '';
   }
 
   // Why a requested module has no row at `odoo_ver` (see the server's
@@ -149,9 +199,9 @@ class DoodbaDependencyResolver extends Component {
     const where = mod.repository ? ` (${mod.repository})` : '';
     switch (mod.status) {
       case 'renamed':
-        return `renamed to ${mod.into} in ${mod.odoo_version}`;
+        return `renamed to ${mod.into} in ${mod.odoo_version}: ${mod.into} added`;
       case 'merged':
-        return `merged into ${mod.into} in ${mod.odoo_version}`;
+        return `merged into ${mod.into} in ${mod.odoo_version}: ${mod.into} added`;
       case 'lost':
         return `not in ${odoo_ver}, last seen in ${mod.odoo_version}${where}`;
       case 'later':
@@ -268,9 +318,26 @@ class DoodbaDependencyResolver extends Component {
             `${mod.technical_name}: ${this.#unresolvedReason(mod, odoo_ver)}`,
           ]),
       );
-      const yaml_txt = this.#makeYaml(json_data.odoo, yaml_data, dropped);
+      const replaced = new Map(
+        json_data.unresolved
+          .filter(mod => REPLACED.has(mod.status))
+          .map(mod => [
+            mod.technical_name,
+            {
+              into: mod.into,
+              note: `${mod.technical_name}: ${this.#unresolvedReason(mod, odoo_ver)}`,
+            },
+          ]),
+      );
+      const yaml_txt = this.#makeYaml(
+        json_data.odoo,
+        yaml_data,
+        dropped,
+        replaced,
+      );
       this.#showResults(
         yaml_txt,
+        this.#makeReposYaml(json_data, odoo_ver),
         json_data.pip.join('\n'),
         json_data.bin.join('\n'),
       );

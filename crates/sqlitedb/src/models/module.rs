@@ -1480,12 +1480,14 @@ pub fn add(conn: &mut SqliteConnection, module_info: &ManifestInfo) -> QueryResu
     if existing_website != module_info.website {
         changes.push(("Website", &existing_website, &module_info.website));
     }
+    // Compare the stored form: a blank manifest value is stored as NULL, and
+    // `*_str()` reads NULL back as its default, never as "".
     let existing_license = existing_module.license_str().to_string();
-    if existing_license != module_info.license {
+    if existing_module.license.as_deref() != license {
         changes.push(("License", &existing_license, &module_info.license));
     }
     let existing_category = existing_module.category_str().to_string();
-    if existing_category != module_info.category {
+    if existing_module.category.as_deref() != category {
         changes.push(("Category", &existing_category, &module_info.category));
     }
     if existing_module.auto_install != module_info.auto_install {

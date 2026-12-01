@@ -114,9 +114,11 @@ pub async fn route_doodba_dependency_resolver(
 }
 
 // Same shape as ModuleDependencyInfoResponse plus `repos` (repo name ->
-// organization) and `repo_urls` (repo name -> clone URL), needed to emit a
-// doodba repos.yaml (git remotes), the license review of the whole set, and
-// the requested modules it found no row for at that version.
+// organization) and `repo_urls` (repo name -> clone URL) of every resolved
+// repo and every open PR/MR of a `pending` module, needed to emit a doodba
+// repos.yaml (git remotes), the license review of the whole set, and the
+// requested modules it found no row for at that version. A renamed/merged
+// module's new name joins the roots, so it and its closure land in `odoo`.
 #[derive(Debug, Serialize)]
 pub struct DoodbaAddonsResponse {
     pub odoo: HashMap<String, Vec<String>>,
@@ -130,7 +132,8 @@ pub struct DoodbaAddonsResponse {
 
 // A requested module with no row at the requested version, and why. Gone
 // there (`renamed`/`merged` per OpenUpgrade, `lost` = last seen before it,
-// `later` = only after it) means the page drops it; `pending` (open
+// `later` = only after it) means the page drops it (a rename/merge target is
+// resolved in its place); `pending` (open
 // migration PR/MR), `not_collected` (its repository has nothing at that
 // version, so we can't judge) and `unknown` (never seen) keep it as written.
 #[derive(Debug, Serialize)]
@@ -146,6 +149,30 @@ pub struct UnresolvedModule {
     pub repository: Option<String>,
     /// pending: the PR/MR.
     pub url: Option<String>,
+    /// pending: the ref to merge it from in repos.yaml.
+    pub merge_ref: Option<String>,
+}
+
+/// OpenUpgrade's renames/merges of `name` after version `after`, followed up
+/// to `upto`: the first one and the name it ends up as.
+fn follow_renames<'a>(
+    renames: &'a [models::openupgrade_rename::Model],
+    name: &'a str,
+    mut after: i32,
+    upto: i32,
+) -> Option<(&'a models::openupgrade_rename::Model, &'a str)> {
+    let mut name = name;
+    let mut first = None;
+    while let Some(r) = renames
+        .iter()
+        .filter(|r| r.old_name == name && r.version_odoo > after && r.version_odoo <= upto)
+        .min_by_key(|r| r.version_odoo)
+    {
+        first.get_or_insert(r);
+        name = &r.new_name;
+        after = r.version_odoo;
+    }
+    first.map(|r| (r, name))
 }
 
 fn get_unresolved(
@@ -193,31 +220,21 @@ fn get_unresolved(
                 odoo_version: None,
                 repository: None,
                 url: None,
+                merge_ref: None,
             };
             if let Some(pr) = pending.get(&module.technical_name) {
                 module.status = "pending";
                 module.repository = Some(format!("{}/{}", pr.organization, pr.repository_name));
                 module.url = Some(pr.url.clone());
+                module.merge_ref = Some(pr.merge_ref.clone());
                 return module;
             }
             let seen = last_seen.get(&module.technical_name);
-            // OpenUpgrade's renames/merges after it was last seen, followed
-            // up to the requested version.
-            let mut after = seen.map_or(0, |(_, v)| *v);
-            let mut name = module.technical_name.as_str();
-            let mut first = None;
-            while let Some(r) = renames
-                .iter()
-                .filter(|r| {
-                    r.old_name == name && r.version_odoo > after && r.version_odoo <= version
-                })
-                .min_by_key(|r| r.version_odoo)
+            // Renamed/merged after it was last seen, up to the requested version.
+            let after = seen.map_or(0, |(_, v)| *v);
+            if let Some((r, name)) =
+                follow_renames(&renames, &module.technical_name, after, version)
             {
-                first.get_or_insert(r);
-                name = &r.new_name;
-                after = r.version_odoo;
-            }
-            if let Some(r) = first {
                 module.status = if r.merged { "merged" } else { "renamed" };
                 module.into = Some(name.to_string());
                 module.odoo_version = version_string(r.version_odoo);
@@ -248,8 +265,22 @@ fn get_doodba_addons_full(
 ) -> DoodbaAddonsResponse {
     let odoo_ver = odoo_version_string_to_u8(odoo_version);
     let names: Vec<String> = mods.iter().map(|x| x.as_str().to_string()).collect();
-    let modules = models::module::get_by_technical_name_odoo_version(conn, &names, &odoo_ver);
+    let mut modules = models::module::get_by_technical_name_odoo_version(conn, &names, &odoo_ver);
     let unresolved = get_unresolved(conn, &names, &modules, odoo_ver);
+    // What the renamed/merged ones are now, as requested modules.
+    let into: Vec<String> = unresolved
+        .iter()
+        .filter(|u| matches!(u.status, "renamed" | "merged"))
+        .filter_map(|u| u.into.clone())
+        .collect();
+    if !into.is_empty() {
+        let known: HashSet<i64> = modules.iter().map(|m| m.id).collect();
+        modules.extend(
+            models::module::get_by_technical_name_odoo_version(conn, &into, &odoo_ver)
+                .into_iter()
+                .filter(|m| !known.contains(&m.id)),
+        );
+    }
     let closure = models::dependency::get_full_dependency_info_many(conn, &modules);
     let root_ids: Vec<i64> = modules.iter().map(|m| m.id).collect();
 
@@ -269,7 +300,13 @@ fn get_doodba_addons_full(
     let stored_urls = models::gh_repository::clone_urls(conn);
     let mut repos: HashMap<String, String> = HashMap::new();
     let mut repo_urls: HashMap<String, String> = HashMap::new();
-    for (org, repo, names) in roots.chain(deps) {
+    // Pending modules stay as written, but repos.yaml must merge their PR/MR.
+    let pending = unresolved
+        .iter()
+        .filter_map(|u| u.repository.as_deref().filter(|_| u.merge_ref.is_some()))
+        .filter_map(|r| r.split_once('/'))
+        .map(|(org, repo)| (org.to_string(), repo.to_string(), vec![]));
+    for (org, repo, names) in roots.chain(deps).chain(pending) {
         repo_urls.entry(repo.clone()).or_insert_with(|| {
             let stored = stored_urls
                 .get(&format!("{org}/{repo}"))
@@ -277,8 +314,8 @@ fn get_doodba_addons_full(
             oghutils::git::clone_url(stored, &org, &repo)
         });
         repos.entry(repo.clone()).or_insert(org);
-        let group = odoo.entry(repo).or_default();
         for name in names {
+            let group = odoo.entry(repo.clone()).or_default();
             if !group.contains(&name) {
                 group.push(name);
             }
@@ -350,9 +387,21 @@ pub struct MigrationMissingModuleInfo {
     pub organization: String,
 }
 
+// A requested module OpenUpgrade renamed/merged between `from_version` and
+// the step: the step plans `into` in its place.
+#[derive(Debug, Serialize, Clone)]
+pub struct MigrationRenamedModuleInfo {
+    pub technical_name: String,
+    pub into: String,
+    pub merged: bool,
+    /// When it stopped being itself.
+    pub odoo_version: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct MigrationPlanStepResponse {
     pub version: String,
+    pub renamed: Vec<MigrationRenamedModuleInfo>,
     pub merged: Vec<models::module::ModuleRepositoryInfo>,
     pub pending: Vec<MigrationPendingModuleInfo>,
     pub missing: Vec<MigrationMissingModuleInfo>,
@@ -432,7 +481,9 @@ pub(crate) fn get_pending_modules(
 /// step they were discovered in (dependency rows only link modules within
 /// the same `version_odoo`), so they only ever land in `merged`, feeding
 /// into that step's `addons.yaml`; only the originally requested modules can
-/// end up `pending`/`missing`/`unknown`.
+/// end up `pending`/`missing`/`unknown`. A requested module with no row at a
+/// step that OpenUpgrade renamed/merged after `from_version` is planned under
+/// its new name there (`renamed` says so).
 fn get_migration_plan(
     conn: &mut SqliteConnection,
     mods: &[Text<String>],
@@ -456,23 +507,8 @@ fn get_migration_plan(
     // step being evaluated. Modules outside this set are never flagged as
     // missing: we have no data on them (private/unindexed repo, typo, ...),
     // so a version comparison can't say whether they exist there or not.
-    let mut registered: HashMap<String, (String, String)> =
-        models::module::get_repository_org_by_technical_names(conn, &modules)
-            .into_iter()
-            .map(|info| {
-                (
-                    info.technical_name,
-                    (info.repository_name, info.organization),
-                )
-            })
-            .collect();
-    for (technical_name, repository_name, organization) in
-        models::pull_request::get_repository_org_by_technical_names(conn, &modules)
-    {
-        registered
-            .entry(technical_name)
-            .or_insert((repository_name, organization));
-    }
+    let mut registered = get_registered(conn, &modules);
+    let renames = models::openupgrade_rename::all(conn);
 
     // Seeded once from migrations (see sqlitedb::models::mod::tests::
     // test_dependency_type_seeded) - always present.
@@ -494,9 +530,48 @@ fn get_migration_plan(
             // migration blocker - collected separately since it can't be
             // recursed into, and isn't in `registered` (built from the
             // originally requested list only).
-            let seed_modules =
-                models::module::get_by_technical_name_odoo_version(conn, &modules, &version_u8);
-            let mut expanded_modules = modules.clone();
+            let present: HashSet<String> =
+                models::module::get_by_technical_name_odoo_version(conn, &modules, &version_u8)
+                    .into_iter()
+                    .map(|m| m.technical_name)
+                    .collect();
+            let mut renamed = Vec::new();
+            let mut step_modules: Vec<String> = Vec::new();
+            for name in &modules {
+                let rename = (!present.contains(name))
+                    .then(|| follow_renames(&renames, name, from_ver, version_odoo))
+                    .flatten();
+                let planned = match rename {
+                    Some((r, into)) => {
+                        renamed.push(MigrationRenamedModuleInfo {
+                            technical_name: name.clone(),
+                            into: into.to_string(),
+                            merged: r.merged,
+                            odoo_version: odoo_version_i32_to_string(r.version_odoo),
+                        });
+                        into
+                    }
+                    None => name,
+                };
+                if !step_modules.iter().any(|m| m == planned) {
+                    step_modules.push(planned.to_string());
+                }
+            }
+            let new_names: Vec<String> = renamed
+                .iter()
+                .map(|r| r.into.clone())
+                .filter(|n| !registered.contains_key(n))
+                .collect();
+            if !new_names.is_empty() {
+                registered.extend(get_registered(conn, &new_names));
+            }
+
+            let seed_modules = models::module::get_by_technical_name_odoo_version(
+                conn,
+                &step_modules,
+                &version_u8,
+            );
+            let mut expanded_modules = step_modules.clone();
             let mut dep_blocker_names: Vec<String> = Vec::new();
             for seed in &seed_modules {
                 let deps = models::dependency::get_full_dependency_info_with_unresolved(
@@ -528,7 +603,7 @@ fn get_migration_plan(
                 models::module::get_module_repository(conn, &version_u8, &expanded_modules);
             let merged_names: HashSet<&str> =
                 merged.iter().map(|m| m.technical_name.as_str()).collect();
-            let remaining: Vec<String> = modules
+            let remaining: Vec<String> = step_modules
                 .iter()
                 .filter(|m| !merged_names.contains(m.as_str()))
                 .cloned()
@@ -563,26 +638,7 @@ fn get_migration_plan(
                 dep_blocker_names.retain(|n| !dep_pending_names.contains(n.as_str()));
                 pending.extend(dep_pending);
 
-                let mut dep_registered: HashMap<String, (String, String)> =
-                    models::module::get_repository_org_by_technical_names(conn, &dep_blocker_names)
-                        .into_iter()
-                        .map(|info| {
-                            (
-                                info.technical_name,
-                                (info.repository_name, info.organization),
-                            )
-                        })
-                        .collect();
-                for (technical_name, repository_name, organization) in
-                    models::pull_request::get_repository_org_by_technical_names(
-                        conn,
-                        &dep_blocker_names,
-                    )
-                {
-                    dep_registered
-                        .entry(technical_name)
-                        .or_insert((repository_name, organization));
-                }
+                let dep_registered = get_registered(conn, &dep_blocker_names);
                 for technical_name in dep_blocker_names {
                     match dep_registered.get(&technical_name) {
                         Some((repository_name, organization)) => {
@@ -620,6 +676,7 @@ fn get_migration_plan(
 
             MigrationPlanStepResponse {
                 version: odoo_version_u8_to_string(&version_u8),
+                renamed,
                 merged,
                 pending,
                 missing,
@@ -628,6 +685,32 @@ fn get_migration_plan(
             }
         })
         .collect()
+}
+
+/// "Registered" names (merged in any version, or PR'd for any version) and
+/// the `(repository, organization)` they were seen in.
+fn get_registered(
+    conn: &mut SqliteConnection,
+    names: &[String],
+) -> HashMap<String, (String, String)> {
+    let mut registered: HashMap<String, (String, String)> =
+        models::module::get_repository_org_by_technical_names(conn, names)
+            .into_iter()
+            .map(|info| {
+                (
+                    info.technical_name,
+                    (info.repository_name, info.organization),
+                )
+            })
+            .collect();
+    for (technical_name, repository_name, organization) in
+        models::pull_request::get_repository_org_by_technical_names(conn, names)
+    {
+        registered
+            .entry(technical_name)
+            .or_insert((repository_name, organization));
+    }
+    registered
 }
 
 #[post("/doodba/migration/plan")]
@@ -926,6 +1009,7 @@ mod tests {
         let mut conn = setup_db();
         make_module(&mut conn, "present", "OCA", "repoA", 170);
         make_module(&mut conn, "renamed_old", "OCA", "repoA", 160);
+        make_module(&mut conn, "renamed_new", "OCA", "repoN", 170);
         make_module(&mut conn, "gone", "OCA", "repoA", 160);
         make_module(&mut conn, "newer", "OCA", "repoA", 180);
         make_module(&mut conn, "uncollected", "OCA", "repoZ", 160);
@@ -972,6 +1056,55 @@ mod tests {
             Some("OCA/repoA")
         );
         assert!(result.unresolved[4].url.is_some());
+        // The rename target is resolved in its place...
+        assert_eq!(result.odoo["repoN"], vec!["renamed_new".to_string()]);
+        // ...and a pending module's PR/MR repo gets a remote and its ref.
+        assert_eq!(
+            result.unresolved[4].merge_ref.as_deref(),
+            Some("refs/pull/7/head")
+        );
+        assert_eq!(result.repos["repoP"], "OCA");
+        assert_eq!(
+            result.repo_urls["repoP"],
+            "https://github.com/OCA/repoP.git"
+        );
+        assert!(!result.odoo.contains_key("repoP"));
+    }
+
+    // A module OpenUpgrade renamed after `from_version` is planned under its
+    // new name at the steps after the rename, not reported as missing.
+    #[test]
+    fn test_migration_plan_follows_renames() {
+        let mut conn = setup_db();
+        make_module(&mut conn, "old_name", "OCA", "repoA", 160);
+        make_module(&mut conn, "new_name", "OCA", "repoB", 170);
+        models::openupgrade_rename::replace_for_version(
+            &mut conn,
+            170,
+            &[("old_name".into(), "new_name".into(), false)],
+        )
+        .unwrap();
+
+        let modules = vec![Text("old_name".to_string())];
+        let steps = get_migration_plan(&mut conn, &modules, "16.0", Some("17.0"));
+        assert_eq!(steps.len(), 2);
+        assert!(steps[0].renamed.is_empty());
+        assert_eq!(steps[0].merged[0].technical_name, "old_name");
+
+        let step = &steps[1];
+        assert_eq!(
+            step.merged
+                .iter()
+                .map(|m| m.technical_name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["new_name"]
+        );
+        assert!(step.missing.is_empty() && step.unknown.is_empty());
+        assert_eq!(step.renamed.len(), 1);
+        assert_eq!(step.renamed[0].technical_name, "old_name");
+        assert_eq!(step.renamed[0].into, "new_name");
+        assert_eq!(step.renamed[0].odoo_version, "17.0");
+        assert_eq!(step.repo_urls["repoB"], "https://github.com/OCA/repoB.git");
     }
 
     // Odoo core (org "odoo", e.g. `base`/`web`/`mail`) is tracked like any
