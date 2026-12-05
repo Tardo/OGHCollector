@@ -3,6 +3,7 @@ import {registerComponent} from 'mirlo';
 import SearchDropdown from './search-dropdown.mjs';
 import '@scss/components/module-search.scss';
 import {t} from '@app/utils/i18n';
+import {withWorkspace} from '@app/utils/workspace';
 
 // Semantic queries hit the server (embedding inference per request), so they
 // debounce longer than the local-index search and are best typed as full
@@ -14,7 +15,9 @@ const SEMANTIC_DEBOUNCE_MS = 450;
 // palette and an inline search) and only when that field is searched.
 let descriptions_promise = null;
 function loadDescriptions() {
-  descriptions_promise ??= fetch('/common/odoo/module/descriptions')
+  descriptions_promise ??= fetch(
+    withWorkspace('/common/odoo/module/descriptions'),
+  )
     .then(response => response.json())
     .then(data => new Map(Object.entries(data)))
     .catch(() => {
@@ -117,7 +120,9 @@ class ModuleSearch extends SearchDropdown {
     }
     let rows;
     try {
-      const response = await fetch(`/v1/semantic-search?${params}`);
+      const response = await fetch(
+        withWorkspace(`/v1/semantic-search?${params}`),
+      );
       rows = await response.json();
     } catch {
       rows = [];

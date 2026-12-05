@@ -1,4 +1,5 @@
 // Copyright 2025 Alexandre D. Díaz
+import {withWorkspace} from '@app/utils/workspace';
 import {Graph} from 'graphology';
 import {random} from 'graphology-layout';
 import FA2Layout from 'graphology-layout-forceatlas2/worker';
@@ -43,7 +44,7 @@ class SigmaAtlas extends Component {
     });
     Component.useFetchData({
       odoo_versions: {
-        endpoint: '/common/odoo/versions',
+        endpoint: withWorkspace('/common/odoo/versions'),
         method: HTTP_METHOD.GET,
       },
     });

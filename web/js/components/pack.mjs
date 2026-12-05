@@ -1,4 +1,5 @@
 // Copyright 2026 Alexandre D. Díaz
+import {withWorkspace} from '@app/utils/workspace';
 import {Component, registerComponent, HTTP_METHOD} from 'mirlo';
 import '@scss/pages/pack.scss';
 import QRCode from 'qrcode';
@@ -103,7 +104,7 @@ class Pack extends Component {
     });
     Component.useFetchData({
       odoo_versions: {
-        endpoint: '/common/odoo/versions',
+        endpoint: withWorkspace('/common/odoo/versions'),
         method: HTTP_METHOD.GET,
         cache_name: 'odoo_versions',
       },

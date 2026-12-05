@@ -1,5 +1,6 @@
 // Copyright Alexandre D. Díaz
 import {Component, HTTP_METHOD} from 'mirlo';
+import {withWorkspace} from '@app/utils/workspace';
 
 const PAGE_SIZE = 50;
 const SCROLL_THRESHOLD_PX = 100;
@@ -24,7 +25,7 @@ export default class SearchDropdown extends Component {
     Component.useEvents(this.getEventDefs());
     Component.useFetchData({
       records: {
-        endpoint: this.searchEndpoint,
+        endpoint: withWorkspace(this.searchEndpoint),
         method: HTTP_METHOD.GET,
       },
     });

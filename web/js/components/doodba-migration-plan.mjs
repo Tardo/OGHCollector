@@ -1,4 +1,5 @@
 // Copyright 2026 Alexandre D. Díaz
+import {withWorkspace} from '@app/utils/workspace';
 import {Component, registerComponent, getService, HTTP_METHOD} from 'mirlo';
 import * as yaml from 'js-yaml';
 import JSZip from 'jszip';
@@ -40,7 +41,7 @@ class DoodbaMigrationPlan extends Component {
     });
     Component.useFetchData({
       odoo_versions: {
-        endpoint: '/common/odoo/versions',
+        endpoint: withWorkspace('/common/odoo/versions'),
         method: HTTP_METHOD.GET,
       },
     });
