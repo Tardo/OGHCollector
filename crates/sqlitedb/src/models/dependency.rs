@@ -91,7 +91,7 @@ pub fn get_module_dependency_info(
         "SELECT ghorg.name as org, ghrepo.name as repo, mod_dep.id as module_id, dep.name as module_name \
          FROM dependency as dep \
          INNER JOIN dependency_module as dep_mod ON dep_mod.dependency_id = dep.id \
-         INNER JOIN dependency_type as dep_type ON dep_type.id = dep.dependency_type_id \
+         INNER JOIN dependency_type as dep_type ON dep_type.id = dep.dependency_type_id AND dep_type.name = 'module' \
          INNER JOIN module as mod ON mod.id = dep_mod.module_id \
          INNER JOIN module as mod_dep ON mod_dep.technical_name = dep.name AND mod_dep.version_odoo = mod.version_odoo \
          INNER JOIN gh_repository as ghrepo ON ghrepo.id = mod_dep.gh_repository_id \
@@ -393,6 +393,7 @@ mod tests {
                 license: license.to_string(),
                 category: String::new(),
                 auto_install: false,
+                auto_install_depends: Vec::new(),
                 application: false,
                 installable: true,
                 maintainer: String::new(),

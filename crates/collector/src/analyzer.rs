@@ -2405,15 +2405,15 @@ impl OGHCollectorAnalyzer {
             // category
             let category: String =
                 manifest_str(&manifest, "category").unwrap_or_else(|| "Uncategorized".to_string());
-            // auto_install
-            let auto_install_opt = manifest.get_item("auto_install")?;
-            let auto_install: bool = if let Some(auto_install_value) = auto_install_opt {
-                match auto_install_value.cast::<PyBool>() {
-                    Ok(pyval) => pyval.extract::<bool>()?,
-                    Err(_) => true,
+            // auto_install: a bool, or the dependencies that trigger it. Odoo never
+            // auto-installs with an empty list (no `auto_install_required` dependency).
+            let (auto_install, auto_install_depends) = match manifest.get_item("auto_install")? {
+                Some(v) if v.is_instance_of::<PyList>() || v.is_instance_of::<PyTuple>() => {
+                    let triggers = manifest_list_strs(&v);
+                    (!triggers.is_empty(), triggers)
                 }
-            } else {
-                false
+                Some(v) => (v.is_truthy()?, Vec::new()),
+                None => (false, Vec::new()),
             };
             // version_odoo, version_module
             let version_odoo: u8;
@@ -2487,6 +2487,7 @@ impl OGHCollectorAnalyzer {
                 license,
                 category,
                 auto_install,
+                auto_install_depends,
                 application,
                 installable,
                 maintainer,
@@ -2605,6 +2606,29 @@ mod tests {
         assert_eq!((m.website.as_str(), m.author.as_str()), ("", "A, B"));
         assert_eq!(m.depends, ["base", "web"]);
         assert_eq!(m.external_depends_python, ["lxml"]);
+    }
+
+    #[test]
+    fn auto_install_reads_a_bool_or_its_triggers() {
+        let dir = std::env::temp_dir().join(format!("ogh-manifest-auto-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("__manifest__.py");
+        let read = |value: &str| {
+            fs::write(
+                &path,
+                format!("{{'name': 'X', 'depends': ['a', 'b'], 'auto_install': {value}}}"),
+            )
+            .unwrap();
+            let m = OGHCollectorAnalyzer::new(&170u8)
+                .read_manifest("o", "r", "x", &path.to_string_lossy())
+                .unwrap();
+            (m.auto_install, m.auto_install_depends)
+        };
+        assert_eq!(read("True"), (true, vec![]));
+        assert_eq!(read("False"), (false, vec![]));
+        assert_eq!(read("['a']"), (true, vec!["a".to_string()]));
+        assert_eq!(read("[]"), (false, vec![]));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

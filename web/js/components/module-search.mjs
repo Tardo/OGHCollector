@@ -9,11 +9,27 @@ import {t} from '@app/utils/i18n';
 // phrases, not prefixes.
 const SEMANTIC_DEBOUNCE_MS = 450;
 
+// Descriptions are most of the module list's weight, so they're a separate
+// `org/technical_name -> text` list, fetched once per page (shared by the
+// palette and an inline search) and only when that field is searched.
+let descriptions_promise = null;
+function loadDescriptions() {
+  descriptions_promise ??= fetch('/common/odoo/module/descriptions')
+    .then(response => response.json())
+    .then(data => new Map(Object.entries(data)))
+    .catch(() => {
+      descriptions_promise = null;
+      return new Map();
+    });
+  return descriptions_promise;
+}
+
 class ModuleSearch extends SearchDropdown {
   #el_field = null;
   #el_version = null;
   #semantic_timer = null;
   #semantic_seq = 0;
+  #descriptions = null;
 
   get searchEndpoint() {
     return '/common/odoo/module/list';
@@ -47,7 +63,10 @@ class ModuleSearch extends SearchDropdown {
     };
   }
 
-  onChangeFilters() {
+  async onChangeFilters() {
+    if (this.#el_field.value === 'description' && this.#descriptions === null) {
+      this.#descriptions = await loadDescriptions();
+    }
     const field_label = this.#el_field.selectedOptions[0].text.toLowerCase();
     this.queryId('search').placeholder = t(
       'Search module ({0})...',
@@ -143,8 +162,14 @@ class ModuleSearch extends SearchDropdown {
     return version === '' || module.versions.includes(version);
   }
 
+  #fieldValue(module, field) {
+    return field === 'description'
+      ? this.#descriptions?.get(`${module.org_name}/${module.technical_name}`)
+      : module[field];
+  }
+
   searchKey(module) {
-    return module[this.#el_field.value] ?? '';
+    return this.#fieldValue(module, this.#el_field.value) ?? '';
   }
 
   createResultItem(module) {
@@ -158,7 +183,9 @@ class ModuleSearch extends SearchDropdown {
     el_text.innerHTML = `<div>${module.technical_name}</div><div class="info">${module.org_name.toUpperCase()}: ${module.versions.join(' - ')}</div>`;
     const field = this.#el_field.value;
     if (field !== 'technical_name') {
-      const snippet = module[field]?.replace(/\s+/g, ' ').trim();
+      const snippet = this.#fieldValue(module, field)
+        ?.replace(/\s+/g, ' ')
+        .trim();
       if (snippet) {
         const el_snippet = document.createElement('div');
         el_snippet.classList.add('snippet');

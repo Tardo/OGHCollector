@@ -187,6 +187,15 @@ msgstr "Todas as versións"
 msgid "Search committer (name)..."
 msgstr "Buscar contribuidor (nome)..."
 
+msgid "Search project (repository, URL, database)..."
+msgstr "Buscar proxecto (repositorio, URL, base de datos)..."
+
+msgid "Search Doodba projects"
+msgstr "Buscar proxectos Doodba"
+
+msgid "Search modules, committers, projects…"
+msgstr "Buscar módulos, contribuidores, proxectos…"
+
 msgid "Search committers"
 msgstr "Buscar contribuidores"
 
@@ -2450,3 +2459,24 @@ msgstr "Pendentes de actualizar ou desinstalar"
 
 msgid "Odoo and Postgres versions"
 msgstr "Versións de Odoo e Postgres"
+
+msgid "Glue modules"
+msgstr "Módulos ponte"
+
+msgid "auto_install modules Odoo installs by itself once this and their other dependencies are installed"
+msgstr "Módulos auto_install que Odoo instala por si só en canto este e as súas outras dependencias están instalados"
+
+msgid "with"
+msgstr "con"
+
+msgid "Recommended glue modules"
+msgstr "Módulos ponte recomendados"
+
+msgid "auto_install modules triggered by addons this project already has, missing from addons.yaml: Odoo would install them by itself if they were in the addons path."
+msgstr "Módulos auto_install que se activan con addons que o proxecto xa ten e que faltan en addons.yaml: Odoo instalaríaos por si só se estivesen no addons path."
+
+msgid "Triggered by"
+msgstr "Actívase con"
+
+msgid "with this one alone"
+msgstr "só con este"

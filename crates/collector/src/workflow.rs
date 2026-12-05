@@ -1399,6 +1399,13 @@ fn store_module(
     }
 
     sync_dependencies(conn, &module, "module", "Odoo", &manifest.depends);
+    sync_dependencies(
+        conn,
+        &module,
+        "auto_install",
+        "Auto install",
+        &manifest.auto_install_depends,
+    );
     ctx.added_python = sync_dependencies(
         conn,
         &module,
@@ -1428,6 +1435,9 @@ fn sync_dependencies(
         };
         let _ =
             models::dependency_module::delete_by_module_id_dependency_id(conn, &module.id, &dep.id);
+        if dep_type.name == "auto_install" {
+            continue;
+        }
         let _ = system_event::register_delete_module_dependency(
             conn,
             &dep.name,

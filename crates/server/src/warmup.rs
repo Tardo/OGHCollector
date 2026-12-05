@@ -1,12 +1,13 @@
 // Copyright 2026 Alexandre D. Díaz
 //! Cache warm-up: a thread recomputes the whole-page caches (Overview, modules, migration's
-//! newest pair, committers, Doodba fleet) of every workspace at start and then a bit before
-//! `cache_ttl` runs out, so a visitor never pays for a cold one. They take no request
-//! parameters, or the common ones; the rest (other version pairs, the atlas per version)
-//! stay lazy. Entries are replaced through the `*_prime_cache` functions `#[cached]`
-//! generates: a plain call would return the stale entry. Off with `cache_warmup: false`.
+//! newest pair, committers, Doodba fleet, the search palette's lists) of every workspace at
+//! start and then a bit before `cache_ttl` runs out, so a visitor never pays for a cold one.
+//! They take no request parameters, or the common ones; the rest (other version pairs, the
+//! atlas per version) stay lazy. Entries are replaced through the `*_prime_cache` functions
+//! `#[cached]` generates: a plain call would return the stale entry. Off with
+//! `cache_warmup: false`.
 use crate::config::SERVER_CONFIG;
-use crate::routes::{committers, dashboard, projects};
+use crate::routes::{committers, common, dashboard, projects};
 use crate::workspace::{AreaPool, Workspaces};
 use sqlitedb::Pool;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -26,6 +27,9 @@ fn warm_scope(shared: &AreaPool, own: &AreaPool, all: &Pool) {
     };
     step("overview", &|| {
         dashboard::warm(&mut own.get().unwrap(), &mut all.get().unwrap(), own.key())
+    });
+    step("search lists", &|| {
+        common::warm(&mut shared.get().unwrap(), shared.key())
     });
     step("committers", &|| {
         committers::warm(&mut shared.get().unwrap(), shared.key())

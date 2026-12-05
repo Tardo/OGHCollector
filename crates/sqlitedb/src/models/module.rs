@@ -104,6 +104,8 @@ pub struct ManifestInfo {
     pub git_org: String,
     pub git_repo: String,
     pub depends: Vec<String>,
+    /// A list `auto_install`: the dependencies that trigger it. Empty = all of `depends`.
+    pub auto_install_depends: Vec<String>,
     pub external_depends_python: Vec<String>,
     pub external_depends_bin: Vec<String>,
     pub folder_size: u64,
@@ -653,6 +655,97 @@ pub fn search_by_criteria(
     .bind::<diesel::sql_types::BigInt, _>(limit)
     .load::<ModuleCriteriaInfo>(conn)
     .expect("DB error in module::search_by_criteria")
+}
+
+/// A glue module: `auto_install`, which Odoo installs by itself once the dependencies that
+/// trigger it are installed. `depends` = those triggers, sorted: a list `auto_install`'s
+/// (`auto_install` dependency type), else every module dependency.
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+pub struct GlueModule {
+    pub technical_name: String,
+    pub name: String,
+    pub organization: String,
+    pub repository: String,
+    pub depends: Vec<String>,
+}
+
+/// Installable glue modules at `version_odoo` (any repository), only those depending on
+/// `depends_on` when given.
+pub fn glue(
+    conn: &mut SqliteConnection,
+    version_odoo: i32,
+    depends_on: Option<&str>,
+) -> Vec<GlueModule> {
+    #[derive(QueryableByName)]
+    struct Row {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        technical_name: String,
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        name: String,
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        organization: String,
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        repository: String,
+        /// Comma-separated: technical names never hold a comma.
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        depends: String,
+    }
+    let rows: Vec<Row> = diesel::sql_query(
+        "SELECT m.technical_name, m.name, o.name AS organization, r.name AS repository, \
+         group_concat(d.name, ',') AS depends \
+         FROM module m \
+         JOIN gh_repository r ON r.id = m.gh_repository_id \
+         JOIN gh_organization o ON o.id = r.gh_organization_id \
+         JOIN dependency_module dm ON dm.module_id = m.id \
+         JOIN dependency d ON d.id = dm.dependency_id \
+         JOIN dependency_type dt ON dt.id = d.dependency_type_id \
+         WHERE m.version_odoo = ?1 AND m.auto_install AND m.installable \
+         AND dt.name = CASE WHEN EXISTS (SELECT 1 FROM dependency_module x \
+             JOIN dependency xd ON xd.id = x.dependency_id \
+             JOIN dependency_type xt ON xt.id = xd.dependency_type_id AND xt.name = 'auto_install' \
+             WHERE x.module_id = m.id) THEN 'auto_install' ELSE 'module' END \
+         GROUP BY m.id \
+         HAVING ?2 IS NULL OR SUM(d.name = ?2) > 0 \
+         ORDER BY m.technical_name, o.name, r.name",
+    )
+    .bind::<diesel::sql_types::Integer, _>(version_odoo)
+    .bind::<diesel::sql_types::Nullable<diesel::sql_types::Text>, _>(depends_on)
+    .load(conn)
+    .expect("DB error in module::glue");
+    rows.into_iter()
+        .map(|r| {
+            let mut depends: Vec<String> = r.depends.split(',').map(str::to_string).collect();
+            depends.sort();
+            GlueModule {
+                technical_name: r.technical_name,
+                name: r.name,
+                organization: r.organization,
+                repository: r.repository,
+                depends,
+            }
+        })
+        .collect()
+}
+
+/// Technical names of the modules of organization `org` at `version_odoo`.
+pub fn names_by_organization(
+    conn: &mut SqliteConnection,
+    org: &str,
+    version_odoo: i32,
+) -> Vec<String> {
+    diesel::sql_query(
+        "SELECT m.technical_name AS name FROM module m \
+         JOIN gh_repository r ON r.id = m.gh_repository_id \
+         JOIN gh_organization o ON o.id = r.gh_organization_id \
+         WHERE o.name = ?1 AND m.version_odoo = ?2",
+    )
+    .bind::<diesel::sql_types::Text, _>(org)
+    .bind::<diesel::sql_types::Integer, _>(version_odoo)
+    .load::<super::NameRow>(conn)
+    .expect("DB error in module::names_by_organization")
+    .into_iter()
+    .map(|r| r.name)
+    .collect()
 }
 
 pub fn get_info(conn: &mut SqliteConnection, technical_name: &str) -> Vec<ModuleInfo> {

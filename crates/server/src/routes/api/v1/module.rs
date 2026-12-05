@@ -271,6 +271,9 @@ pub struct ModuleFullInfoResponse {
     /// Modules (same Odoo version, any repository) that declare this module
     /// as an Odoo dependency.
     pub required_by: Vec<models::module::ModuleCriteriaInfo>,
+    /// Glue modules (same Odoo version, any repository): `auto_install` ones this module
+    /// triggers, alone or with the others in their `depends`.
+    pub glue_modules: Vec<models::module::GlueModule>,
     /// This module's license checked against its whole dependency closure.
     pub license_review: LicenseReport,
     pub health: ModuleHealth,
@@ -465,6 +468,8 @@ pub fn process_modules_db(
             Some(&module.technical_name),
             500,
         );
+        let glue_modules =
+            models::module::glue(conn, module.version_odoo, Some(&module.technical_name));
         let authors = models::module_author::get_names_by_module_id(conn, &module.id);
         let maintainers = models::module_maintainer::get_names_by_module_id(conn, &module.id);
         let committers = models::module_committer::get_names_by_module_id(conn, &module.id);
@@ -556,6 +561,7 @@ pub fn process_modules_db(
             security_warning_count,
             migration_considerations,
             required_by,
+            glue_modules,
             license_review,
             health,
         });

@@ -39,9 +39,13 @@ fn get_error_response<B>(res: &ServiceResponse<B>, error: &str) -> HttpResponse 
             .body(err.to_string())
     };
 
+    // The layout's globals (WORKSPACES...): without them it fails and only the fallback answers.
     let ctx = minijinja::context! {
-        error => error,
-        status_code => res.status().as_str(),
+        ..crate::utils::get_minijinja_context(req),
+        ..minijinja::context! {
+            error => error,
+            status_code => res.status().as_str(),
+        }
     };
 
     match tmpl_env.render("pages/error.html", ctx) {

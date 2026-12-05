@@ -427,6 +427,13 @@ curl -s -H "Authorization: Basic $(printf '%s' 'user:password' | base64)" '{{ RE
         \"organization\": string,
         \"repository\": string
     }],
+    \"glue_modules\": Array[{
+        \"technical_name\": string,
+        \"name\": string,
+        \"organization\": string,
+        \"repository\": string,
+        \"depends\": Array[string]
+    }],
     \"license_review\": {
         \"effective_license\": string|null,
         \"effective_license_source\": string|null,

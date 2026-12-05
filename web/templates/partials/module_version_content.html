@@ -154,6 +154,18 @@
                         <span class="text-body-secondary">{{ "None"|t }}</span>
                         {% endif %}
                     </dd>
+                    <dt title="{{ 'auto_install modules Odoo installs by itself once this and their other dependencies are installed'|t }}">{{ "Glue modules"|t }}</dt>
+                    <dd>
+                        {% if module.glue_modules %}
+                        <ul class="list-unstyled mb-0">
+                        {% for g in module.glue_modules %}
+                        <li><a href="/module/{{ g.organization | urlencode }}/{{ g.technical_name | urlencode }}" title="{{ g.name }}">{{ g.technical_name }}</a> <span class="text-body-secondary">({{ g.organization }}/{{ g.repository }})</span>: {% set others = g.depends | reject("eq", module.technical_name) | list %}{% if others %}{{ "with"|t }} {% for d in others %}<code>{{ d }}</code>{{ not loop.last and ', ' or '' }}{% endfor %}{% else %}{{ "with this one alone"|t }}{% endif %}</li>
+                        {% endfor %}
+                        </ul>
+                        {% else %}
+                        <span class="text-body-secondary">{{ "None"|t }}</span>
+                        {% endif %}
+                    </dd>
                 </dl>
             </div>
         </section>

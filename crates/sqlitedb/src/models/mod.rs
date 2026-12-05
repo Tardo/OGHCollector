@@ -349,6 +349,7 @@ mod tests {
             license: "LGPL-3".to_string(),
             category: "Technical".to_string(),
             auto_install: false,
+            auto_install_depends: Vec::new(),
             application: false,
             installable: true,
             maintainer: "Alice".to_string(),
@@ -413,6 +414,7 @@ mod tests {
             license: String::new(),
             category: String::new(),
             auto_install: false,
+            auto_install_depends: Vec::new(),
             application: false,
             installable: true,
             maintainer: String::new(),
@@ -457,6 +459,7 @@ mod tests {
             license: String::new(),
             category: String::new(),
             auto_install: false,
+            auto_install_depends: Vec::new(),
             application: false,
             installable: true,
             maintainer: String::new(),
@@ -571,6 +574,58 @@ mod tests {
     }
 
     #[test]
+    fn test_module_glue_follows_auto_install_triggers() {
+        let mut conn = setup_db();
+        let add = |conn: &mut SqliteConnection,
+                   name: &str,
+                   auto: bool,
+                   deps: &[&str],
+                   triggers: &[&str]| {
+            let m = super::module::add(
+                conn,
+                &super::module::ManifestInfo {
+                    technical_name: name.to_string(),
+                    source_path: name.to_string(),
+                    version_odoo: 170,
+                    name: name.to_string(),
+                    version_module: "17.0.1.0.0".to_string(),
+                    installable: true,
+                    auto_install: auto,
+                    git_org: "OCA".to_string(),
+                    git_repo: "repo".to_string(),
+                    last_commit_hash: "abc".to_string(),
+                    last_commit_date: "2024-01-01".to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            for (kind, names) in [("module", deps), ("auto_install", triggers)] {
+                let t = super::dependency_type::get_by_name(conn, kind).unwrap();
+                for d in names {
+                    super::dependency_module::add(conn, &t.id, d, &m.id).unwrap();
+                }
+            }
+        };
+        add(&mut conn, "a_b", true, &["a", "b"], &[]);
+        add(&mut conn, "a_only", true, &["a"], &[]);
+        add(&mut conn, "a_c_by_a", true, &["a", "c"], &["a"]);
+        add(&mut conn, "not_auto", false, &["a", "b"], &[]);
+        let names = |conn: &mut SqliteConnection, on: Option<&str>| {
+            super::module::glue(conn, 170, on)
+                .into_iter()
+                .map(|g| format!("{}:{}", g.technical_name, g.depends.join(",")))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&mut conn, Some("a")),
+            ["a_b:a,b", "a_c_by_a:a", "a_only:a"]
+        );
+        // `c` is a dependency of a_c_by_a, not one of its triggers.
+        assert!(names(&mut conn, Some("c")).is_empty());
+        assert_eq!(names(&mut conn, None).len(), 3);
+    }
+
+    #[test]
     fn test_module_get_odoo_versions() {
         let mut conn = setup_db();
         use std::collections::HashMap;
@@ -590,6 +645,7 @@ mod tests {
             license: String::new(),
             category: String::new(),
             auto_install: false,
+            auto_install_depends: Vec::new(),
             application: false,
             installable: true,
             maintainer: String::new(),
@@ -637,6 +693,7 @@ mod tests {
             license: String::new(),
             category: String::new(),
             auto_install: false,
+            auto_install_depends: Vec::new(),
             application: false,
             installable: true,
             maintainer: String::new(),
@@ -697,6 +754,7 @@ mod tests {
             license: String::new(),
             category: String::new(),
             auto_install: false,
+            auto_install_depends: Vec::new(),
             application: false,
             installable: true,
             maintainer: String::new(),
@@ -898,6 +956,7 @@ mod tests {
                 license: String::new(),
                 category: String::new(),
                 auto_install: false,
+                auto_install_depends: Vec::new(),
                 application: false,
                 installable: true,
                 maintainer: String::new(),
@@ -969,6 +1028,7 @@ mod tests {
             license: String::new(),
             category: String::new(),
             auto_install: false,
+            auto_install_depends: Vec::new(),
             application: false,
             installable: true,
             maintainer: String::new(),

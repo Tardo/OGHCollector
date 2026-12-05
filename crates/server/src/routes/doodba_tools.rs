@@ -799,6 +799,7 @@ mod tests {
                 license: String::new(),
                 category: String::new(),
                 auto_install: false,
+                auto_install_depends: Vec::new(),
                 application: false,
                 installable: true,
                 maintainer: String::new(),

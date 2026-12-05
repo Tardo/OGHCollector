@@ -52,6 +52,13 @@
     <input type="text" id="search" autocomplete="off" placeholder="{{ "Search committer (name)..."|t }}" aria-label="{{ "Search committers"|t }}" />
     <ul id="results"></ul>
 </template>
+{% if PROJECTS_ENABLED %}
+<template id="template-mirlo-project-search">
+    <link type="text/css" rel="stylesheet" href="/static/auto/web/scss/components/committer-search.css" as="style" />
+    <input type="text" id="search" autocomplete="off" placeholder="{{ "Search project (repository, URL, database)..."|t }}" aria-label="{{ "Search Doodba projects"|t }}" />
+    <ul id="results"></ul>
+</template>
+{% endif %}
 
 {% set nav_sections = {
     "dashboard": "Overview",
@@ -148,7 +155,7 @@
             <div class="app-topbar-actions">
                 <button type="button" class="app-search-trigger" data-search-open aria-label="{{ "Search"|t }} (Ctrl+K)">
                     <span class="material-icons" aria-hidden="true">search</span>
-                    <span class="app-search-trigger-label">{{ "Search modules, committers…"|t }}</span>
+                    <span class="app-search-trigger-label">{{ PROJECTS_ENABLED and ("Search modules, committers, projects…"|t) or ("Search modules, committers…"|t) }}</span>
                     <kbd>{{ "Ctrl K"|t }}</kbd>
                 </button>
                 {# Under auth the list always holds default_workspace: alone it's no choice. #}
@@ -189,21 +196,29 @@
 {# Global search: Ctrl/Cmd+K, "/" or just start typing (see main.mjs). No
    `fade` on purpose - the dialog must be visible synchronously so the key
    that opened it lands in the search input. #}
-{% set committer_scope = page_name is defined and page_name in ['committers', 'committer'] %}
+{% set search_scope = 'committers' if page_name is defined and page_name in ['committers', 'committer']
+    else 'projects' if PROJECTS_ENABLED and page_name is defined and page_name in ['projects', 'project']
+    else 'modules' %}
 <mirlo-search-palette>
 <div class="modal search-palette" id="search-palette" tabindex="-1" aria-label="{{ "Search"|t }}">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="search-palette-head">
                 <ul class="nav search-palette-scopes" role="tablist">
-                    <li role="presentation"><button type="button" class="nav-link{{ not committer_scope and ' active' or '' }}" data-bs-toggle="tab" data-bs-target="#palette-modules" role="tab" aria-controls="palette-modules"><span class="material-icons" aria-hidden="true">extension</span> {{ "Modules"|t }}</button></li>
-                    <li role="presentation"><button type="button" class="nav-link{{ committer_scope and ' active' or '' }}" data-bs-toggle="tab" data-bs-target="#palette-committers" role="tab" aria-controls="palette-committers"><span class="material-icons" aria-hidden="true">person</span> {{ "Committers"|t }}</button></li>
+                    <li role="presentation"><button type="button" class="nav-link{{ search_scope == 'modules' and ' active' or '' }}" data-bs-toggle="tab" data-bs-target="#palette-modules" role="tab" aria-controls="palette-modules"><span class="material-icons" aria-hidden="true">extension</span> {{ "Modules"|t }}</button></li>
+                    <li role="presentation"><button type="button" class="nav-link{{ search_scope == 'committers' and ' active' or '' }}" data-bs-toggle="tab" data-bs-target="#palette-committers" role="tab" aria-controls="palette-committers"><span class="material-icons" aria-hidden="true">person</span> {{ "Committers"|t }}</button></li>
+                    {% if PROJECTS_ENABLED %}
+                    <li role="presentation"><button type="button" class="nav-link{{ search_scope == 'projects' and ' active' or '' }}" data-bs-toggle="tab" data-bs-target="#palette-projects" role="tab" aria-controls="palette-projects"><span class="material-icons" aria-hidden="true">inventory_2</span> {{ "Projects"|t }}</button></li>
+                    {% endif %}
                 </ul>
                 <span class="search-palette-hint"><kbd>↑</kbd><kbd>↓</kbd> {{ "navigate"|t }} <kbd>{{ "Enter"|t }}</kbd> {{ "open"|t }} <kbd>{{ "Esc"|t }}</kbd> {{ "close"|t }}</span>
             </div>
             <div class="tab-content">
-                <div class="tab-pane{{ not committer_scope and ' active' or '' }}" id="palette-modules" role="tabpanel" data-search-tag="mirlo-module-search"></div>
-                <div class="tab-pane{{ committer_scope and ' active' or '' }}" id="palette-committers" role="tabpanel" data-search-tag="mirlo-committer-search"></div>
+                <div class="tab-pane{{ search_scope == 'modules' and ' active' or '' }}" id="palette-modules" role="tabpanel" data-search-tag="mirlo-module-search"></div>
+                <div class="tab-pane{{ search_scope == 'committers' and ' active' or '' }}" id="palette-committers" role="tabpanel" data-search-tag="mirlo-committer-search"></div>
+                {% if PROJECTS_ENABLED %}
+                <div class="tab-pane{{ search_scope == 'projects' and ' active' or '' }}" id="palette-projects" role="tabpanel" data-search-tag="mirlo-project-search"></div>
+                {% endif %}
             </div>
         </div>
     </div>

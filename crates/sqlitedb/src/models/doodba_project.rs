@@ -278,6 +278,40 @@ pub fn list(conn: &mut SqliteConnection) -> Vec<Row> {
     .expect("DB error in doodba_project::list")
 }
 
+/// A project as the search palette lists it: no JSON lists, only the
+/// instance URLs and database from `deploy`.
+#[derive(QueryableByName, Debug, Clone, Serialize)]
+pub struct SearchRow {
+    #[diesel(sql_type = Text)]
+    pub org_name: String,
+    #[diesel(sql_type = Text)]
+    pub repository: String,
+    #[diesel(sql_type = Integer)]
+    pub version_odoo: i32,
+    #[diesel(sql_type = Nullable<Text>)]
+    pub prod_url: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    pub demo_url: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    pub db: Option<String>,
+}
+
+/// Every project the connection sees, light (see `SearchRow`), same order as `list`.
+pub fn search_list(conn: &mut SqliteConnection) -> Vec<SearchRow> {
+    diesel::sql_query(
+        "SELECT o.name AS org_name, r.name AS repository, p.version_odoo,
+         json_extract(p.deploy, '$.prod_url') AS prod_url,
+         json_extract(p.deploy, '$.demo_url') AS demo_url,
+         json_extract(p.deploy, '$.db') AS db
+         FROM doodba_project p
+         JOIN gh_repository r ON r.id = p.gh_repository_id
+         JOIN gh_organization o ON o.id = r.gh_organization_id
+         ORDER BY o.name, r.name, p.version_odoo DESC",
+    )
+    .load(conn)
+    .expect("DB error in doodba_project::search_list")
+}
+
 pub fn get(
     conn: &mut SqliteConnection,
     org: &str,
@@ -572,6 +606,33 @@ pub fn repo_has_modules(conn: &mut SqliteConnection, repo: &str, version_odoo: i
     found.first().is_some_and(|c| c.n > 0)
 }
 
+/// Technical names a project enables at `version_odoo`: its named addons plus, for a `*` entry,
+/// every collected module of that repository (the project's own one for `private`).
+pub fn enabled_names(
+    conn: &mut SqliteConnection,
+    gh_repository_id: i64,
+    version_odoo: i32,
+) -> Vec<String> {
+    diesel::sql_query(
+        "SELECT a.technical_name AS name FROM doodba_project_addon a
+         WHERE a.gh_repository_id = ?1 AND a.version_odoo = ?2 AND a.technical_name != '*'
+         UNION
+         SELECT m.technical_name FROM doodba_project_addon a
+         JOIN module m ON m.version_odoo = a.version_odoo
+         JOIN gh_repository r ON r.id = m.gh_repository_id
+         WHERE a.gh_repository_id = ?1 AND a.version_odoo = ?2 AND a.technical_name = '*'
+         AND CASE WHEN a.repo = 'private' THEN m.gh_repository_id = a.gh_repository_id
+             ELSE r.name = a.repo END",
+    )
+    .bind::<BigInt, _>(gh_repository_id)
+    .bind::<Integer, _>(version_odoo)
+    .load::<super::NameRow>(conn)
+    .expect("DB error in doodba_project::enabled_names")
+    .into_iter()
+    .map(|r| r.name)
+    .collect()
+}
+
 pub fn addons(
     conn: &mut SqliteConnection,
     gh_repository_id: i64,
@@ -650,6 +711,33 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    #[test]
+    fn search_list_reads_instances_from_deploy() {
+        let mut conn = SqliteConnection::establish(":memory:").unwrap();
+        conn.run_pending_migrations(MIGRATIONS).unwrap();
+        let conn = &mut conn;
+        let org = gh_organization::add(conn, "acme").unwrap();
+        let repo = gh_repository::add(conn, &org.id, "client_a").unwrap();
+        let model = Model {
+            gh_repository_id: repo.id,
+            version_odoo: 170,
+            deploy: r#"{"prod_url":"https://erp.example","demo_url":null,"db":"prod"}"#.into(),
+            ..Default::default()
+        };
+        replace(conn, repo.id, 170, Some((&model, &[]))).unwrap();
+        let rows = search_list(conn);
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(
+            (row.org_name.as_str(), row.repository.as_str()),
+            ("acme", "client_a")
+        );
+        assert_eq!(row.version_odoo, 170);
+        assert_eq!(row.prod_url.as_deref(), Some("https://erp.example"));
+        assert_eq!(row.demo_url, None);
+        assert_eq!(row.db.as_deref(), Some("prod"));
     }
 
     #[test]

@@ -1,12 +1,25 @@
 // Copyright Alexandre D. Díaz
-use actix_web::{get, web, Error as AWError, HttpResponse, Result};
+//! Data of the search palette (`web/js/components/*-search.mjs`): whole record
+//! lists the browser filters locally, plus Odoo versions and module icons.
+//! The lists are cached per workspace already serialized (a hit is a refcount,
+//! not a re-encode) and warmed by `warmup.rs`. Module descriptions (most of the
+//! list's weight) are a separate list, fetched only when searched.
+use std::collections::HashMap;
+
+use actix_web::{
+    get,
+    web::{self, Bytes},
+    Error as AWError, HttpResponse, Result,
+};
 use base64::Engine;
+use cached::{proc_macro::cached, stores::TimedSizedCache};
 use diesel::sqlite::SqliteConnection;
 use oghutils::version::odoo_version_i32_to_string;
 use serde::{Deserialize, Serialize};
 
 use sqlitedb::{models, Pool};
 
+use crate::config::SERVER_CONFIG;
 use crate::workspace::AreaPool;
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -20,7 +33,6 @@ pub struct ModuleListInfo {
     pub versions: Vec<String>,
     pub technical_name: String,
     pub name: String,
-    pub description: Option<String>,
     pub category: Option<String>,
     pub org_name: String,
 }
@@ -53,9 +65,19 @@ fn get_odoo_module_list(conn: &mut SqliteConnection) -> Vec<ModuleListInfo> {
                 .collect(),
             technical_name: x.technical_name,
             name: x.name,
-            description: x.description,
             category: x.category,
             org_name: x.org_name,
+        })
+        .collect()
+}
+
+/// `org/technical_name` -> description, only modules that have one.
+fn get_odoo_module_descriptions(conn: &mut SqliteConnection) -> HashMap<String, String> {
+    models::module::list(conn)
+        .into_iter()
+        .filter_map(|x| {
+            let desc = x.description.filter(|d| !d.trim().is_empty())?;
+            Some((format!("{}/{}", x.org_name, x.technical_name), desc))
         })
         .collect()
 }
@@ -81,14 +103,79 @@ pub async fn route_odoo_versions(pool: AreaPool) -> Result<HttpResponse, AWError
     Ok(HttpResponse::Ok().json(result))
 }
 
-#[get("/common/odoo/module/list")]
-pub async fn route_odoo_module_list(pool: AreaPool) -> Result<HttpResponse, AWError> {
-    let result = web::block(move || {
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum SearchList {
+    Modules,
+    ModuleDescriptions,
+    Committers,
+    Projects,
+}
+
+const SEARCH_LISTS: [SearchList; 4] = [
+    SearchList::Modules,
+    SearchList::ModuleDescriptions,
+    SearchList::Committers,
+    SearchList::Projects,
+];
+
+#[cached(
+    ty = "TimedSizedCache<(SearchList, String), Bytes>",
+    create = r#"
+        {
+            let ttl_secs = *SERVER_CONFIG.get_cache_ttl();
+            TimedSizedCache::with_size_and_lifespan_and_refresh(64, std::time::Duration::from_secs(ttl_secs), false)
+        }
+    "#,
+    convert = r#"{ (list, _workspace.to_string()) }"#
+)]
+fn search_list_json(
+    conn: &mut SqliteConnection,
+    list: SearchList,
+    _workspace: &str, // cache key only
+) -> Bytes {
+    let json = match list {
+        SearchList::Modules => serde_json::to_vec(&get_odoo_module_list(conn)),
+        SearchList::ModuleDescriptions => serde_json::to_vec(&get_odoo_module_descriptions(conn)),
+        SearchList::Committers => serde_json::to_vec(&get_odoo_committer_list(conn)),
+        SearchList::Projects => serde_json::to_vec(&models::doodba_project::search_list(conn)),
+    };
+    Bytes::from(json.expect("search list serializes"))
+}
+
+async fn search_list_response(pool: AreaPool, list: SearchList) -> Result<HttpResponse, AWError> {
+    let body = web::block(move || {
         let mut conn = pool.get().unwrap();
-        get_odoo_module_list(&mut conn)
+        search_list_json(&mut conn, list, pool.key())
     })
     .await?;
-    Ok(HttpResponse::Ok().json(result))
+    Ok(HttpResponse::Ok()
+        .content_type("application/json")
+        .body(body))
+}
+
+/// Cache warm-up (`warmup.rs`).
+pub(crate) fn warm(conn: &mut SqliteConnection, key: &str) {
+    for list in SEARCH_LISTS {
+        if list != SearchList::Projects || SERVER_CONFIG.get_projects_enabled() {
+            search_list_json_prime_cache(conn, list, key);
+        }
+    }
+}
+
+#[get("/common/odoo/module/list")]
+pub async fn route_odoo_module_list(pool: AreaPool) -> Result<HttpResponse, AWError> {
+    search_list_response(pool, SearchList::Modules).await
+}
+
+#[get("/common/odoo/module/descriptions")]
+pub async fn route_odoo_module_descriptions(pool: AreaPool) -> Result<HttpResponse, AWError> {
+    search_list_response(pool, SearchList::ModuleDescriptions).await
+}
+
+/// Registered only with `projects_enabled` (client project names).
+#[get("/common/doodba/project/list")]
+pub async fn route_doodba_project_list(pool: AreaPool) -> Result<HttpResponse, AWError> {
+    search_list_response(pool, SearchList::Projects).await
 }
 
 // Served as an actual image, not embedded as base64 in the bulk module list
@@ -115,10 +202,5 @@ pub async fn route_odoo_module_icon(
 
 #[get("/common/odoo/committer/list")]
 pub async fn route_odoo_committer_list(pool: AreaPool) -> Result<HttpResponse, AWError> {
-    let result = web::block(move || {
-        let mut conn = pool.get().unwrap();
-        get_odoo_committer_list(&mut conn)
-    })
-    .await?;
-    Ok(HttpResponse::Ok().json(result))
+    search_list_response(pool, SearchList::Committers).await
 }

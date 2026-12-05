@@ -407,5 +407,26 @@
     </table>
     <p class="dash-caption" id="projects-no-match" hidden>{{ "No addon matches the filter."|t }}</p>
 </section>
+
+{% if glue_missing %}
+<section id="glue" aria-labelledby="glue-title">
+    <div class="section-heading">
+        <h2 id="glue-title">{{ "Recommended glue modules"|t }} <span class="badge text-bg-secondary">{{ glue_missing | length }}</span></h2>
+        <p>{{ "auto_install modules triggered by addons this project already has, missing from addons.yaml: Odoo would install them by itself if they were in the addons path."|t }}</p>
+    </div>
+    <table class="dash-rank">
+        <thead><tr><th>{{ "Module"|t }}</th><th>{{ "Repository"|t }}</th><th>{{ "Triggered by"|t }}</th></tr></thead>
+        <tbody>
+            {% for g in glue_missing %}
+            <tr>
+                <td class="dash-name"><a href="/module/{{ g.organization | urlencode }}/{{ g.technical_name | urlencode }}" title="{{ g.name }}">{{ g.technical_name }}</a></td>
+                <td class="dash-meta">{{ g.organization }}/{{ g.repository }}</td>
+                <td>{% for d in g.depends %}<code>{{ d }}</code>{{ not loop.last and ', ' or '' }}{% endfor %}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% endif %}
 </mirlo-projects>
 {% endblock %}

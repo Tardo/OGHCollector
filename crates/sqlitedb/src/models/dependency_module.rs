@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::schema::dependency_module;
 
-use super::{dependency, module, system_event};
+use super::{dependency, dependency_type, module, system_event};
 
 #[derive(Queryable, Selectable, Debug, Deserialize, Serialize, Clone)]
 #[diesel(table_name = dependency_module, check_for_backend(diesel::sqlite::Sqlite))]
@@ -111,13 +111,16 @@ pub fn add(
         .execute(conn)?;
     let new_id = crate::models::last_insert_rowid(conn);
     let mod_info = module::get_by_id(conn, module_id).unwrap();
-    let _ = system_event::register_new_dependency_module(
-        conn,
-        name,
-        &mod_info.technical_name,
-        &mod_info.name,
-        odoo_version_i32_to_string(mod_info.version_odoo).as_str(),
-    );
+    // auto_install triggers are already dependencies: no event of their own.
+    if dependency_type::get_by_id(conn, dep_type_id).is_none_or(|t| t.name != "auto_install") {
+        let _ = system_event::register_new_dependency_module(
+            conn,
+            name,
+            &mod_info.technical_name,
+            &mod_info.name,
+            odoo_version_i32_to_string(mod_info.version_odoo).as_str(),
+        );
+    }
     Ok(ModelFull {
         id: new_id,
         dependency_id: dep.id,

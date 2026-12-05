@@ -248,6 +248,7 @@ async fn main() -> std::io::Result<()> {
             .service(routes::sitemap::route)
             .service(routes::common::route_odoo_versions)
             .service(routes::common::route_odoo_module_list)
+            .service(routes::common::route_odoo_module_descriptions)
             .service(routes::common::route_odoo_module_icon)
             .service(routes::common::route_odoo_committer_list)
             .service(routes::dashboard::route)
@@ -297,6 +298,7 @@ async fn main() -> std::io::Result<()> {
             .configure(|cfg| {
                 if SERVER_CONFIG.get_projects_enabled() {
                     cfg.service(routes::projects::route)
+                        .service(routes::common::route_doodba_project_list)
                         .service(routes::projects::route_csv)
                         .service(routes::projects::route_project_addons)
                         .service(routes::projects::route_project);

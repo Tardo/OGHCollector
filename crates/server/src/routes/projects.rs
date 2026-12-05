@@ -8,15 +8,17 @@
 //! the baseline). The project page keeps `web::Data<Pool>`, like module pages: its addons
 //! resolve to modules of any workspace, with where they stand at the next indexed version (by
 //! name or an OpenUpgrade rename, else their open migration PR).
+//! It also recommends the glue modules (`auto_install` bridges) its addons lack: `missing_glue`.
 use actix_web::{get, web, HttpRequest, Responder, Result};
 use cached::{proc_macro::cached, stores::TimedSizedCache};
 use minijinja::context;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use oghutils::version::odoo_version_i32_to_string;
 use sqlitedb::models::doodba_project::{self, newest_revs, rev_key, Patch, Repo, Row, SharedAddon};
+use sqlitedb::models::module::GlueModule;
 use sqlitedb::{models, Pool};
 
 use crate::config::SERVER_CONFIG;
@@ -757,6 +759,50 @@ struct AddonView {
     pr: Option<crate::routes::doodba_tools::MigrationPendingModuleInfo>,
 }
 
+/// Glue modules the project lacks: not enabled (nor installed), not Odoo's own (core ones are
+/// always in the addons path), with at least one dependency among the project's addons and
+/// every dependency satisfied. Satisfied = installed when an instance told what is
+/// (`installed`), else enabled or core. One per name, preferring a repository the project
+/// already aggregates (`repos`: repos.yaml paths).
+fn missing_glue(
+    glue: Vec<GlueModule>,
+    enabled: &HashSet<String>,
+    core: &HashSet<String>,
+    installed: Option<&HashMap<String, String>>,
+    repos: &HashSet<&str>,
+) -> Vec<GlueModule> {
+    let is_installed = |n: &str| installed.map(|i| i.get(n).is_some_and(|s| s == "installed"));
+    let mut out: Vec<GlueModule> = Vec::new();
+    for g in glue {
+        let wanted = g.organization != "odoo"
+            && !enabled.contains(&g.technical_name)
+            && is_installed(&g.technical_name) != Some(true)
+            && g.depends
+                .iter()
+                .any(|d| enabled.contains(d) && !core.contains(d))
+            && g.depends.iter().all(|d| {
+                is_installed(d).unwrap_or_else(|| enabled.contains(d) || core.contains(d))
+            });
+        if !wanted {
+            continue;
+        }
+        match out
+            .iter_mut()
+            .find(|o| o.technical_name == g.technical_name)
+        {
+            Some(o)
+                if !repos.contains(o.repository.as_str())
+                    && repos.contains(g.repository.as_str()) =>
+            {
+                *o = g
+            }
+            Some(_) => {}
+            None => out.push(g),
+        }
+    }
+    out
+}
+
 /// A manifest version as Odoo stores it once installed (`odoo.modules.module.adapt_version`):
 /// prefixed with the series unless it already is.
 fn adapt_version(serie: &str, version: &str) -> String {
@@ -858,10 +904,19 @@ pub async fn route_project(
             })
             .collect();
         let fleet = doodba_project::list(&mut conn);
-        Some((row, next, targets, addons, newest_revs(&fleet)))
+        let glue = (
+            models::module::glue(&mut conn, version_odoo, None),
+            doodba_project::enabled_names(&mut conn, row.project.gh_repository_id, version_odoo)
+                .into_iter()
+                .collect::<HashSet<_>>(),
+            models::module::names_by_organization(&mut conn, "odoo", version_odoo)
+                .into_iter()
+                .collect::<HashSet<_>>(),
+        );
+        Some((row, next, targets, addons, newest_revs(&fleet), glue))
     })
     .await?;
-    let Some((row, next, targets, addons, newest)) = data else {
+    let Some((row, next, targets, addons, newest, (glue, enabled, core))) = data else {
         return Err(actix_web::error::ErrorNotFound("No such Doodba project"));
     };
 
@@ -890,6 +945,18 @@ pub async fn route_project(
     });
 
     let repos: Vec<Repo> = row.repos();
+    let repo_names: HashSet<&str> = repos
+        .iter()
+        .map(|r| r.path.rsplit('/').next().unwrap_or(&r.path))
+        .collect();
+    // Prod's answer when it gave one, else demo's.
+    let glue_missing = missing_glue(
+        glue,
+        &enabled,
+        &core,
+        installed[0].as_ref().or(installed[1].as_ref()),
+        &repo_names,
+    );
     let patches: Vec<PatchView> = repos
         .iter()
         .flat_map(|r| {
@@ -970,6 +1037,7 @@ pub async fn route_project(
                 patches,
                 linters,
                 addons,
+                glue_missing,
             )
         ),
     )
@@ -978,6 +1046,53 @@ pub async fn route_project(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_glue_needs_a_project_addon_and_every_dependency() {
+        let g = |name: &str, repo: &str, deps: &[&str]| GlueModule {
+            technical_name: name.into(),
+            name: name.into(),
+            organization: if repo == "odoo" { "odoo" } else { "OCA" }.into(),
+            repository: repo.into(),
+            depends: deps.iter().map(|d| d.to_string()).collect(),
+        };
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        let enabled = set(&["a", "b", "done"]);
+        let core = set(&["sale", "stock"]);
+        let glue = vec![
+            g("a_b", "fork", &["a", "b"]),
+            g("a_b", "web", &["a", "b"]),
+            g("a_sale", "web", &["a", "sale"]),
+            g("a_x", "web", &["a", "x"]),
+            g("sale_stock", "web", &["sale", "stock"]),
+            g("core_glue", "odoo", &["a", "sale"]),
+            g("done", "web", &["a", "b"]),
+        ];
+        let names = |out: Vec<GlueModule>| {
+            out.into_iter()
+                .map(|g| format!("{}@{}", g.technical_name, g.repository))
+                .collect::<Vec<_>>()
+        };
+        let repos: HashSet<&str> = ["web"].into();
+        assert_eq!(
+            names(missing_glue(glue.clone(), &enabled, &core, None, &repos)),
+            ["a_b@web", "a_sale@web"]
+        );
+        // An instance's answer decides: `sale` isn't installed there.
+        let installed: HashMap<String, String> = [("a", "installed"), ("b", "installed")]
+            .map(|(n, s)| (n.to_string(), s.to_string()))
+            .into();
+        assert_eq!(
+            names(missing_glue(
+                glue,
+                &enabled,
+                &core,
+                Some(&installed),
+                &repos
+            )),
+            ["a_b@web"]
+        );
+    }
 
     #[test]
     fn instance_health_ignores_addons_not_installed() {

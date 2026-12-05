@@ -95,6 +95,7 @@ async fn the_api_answers_from_the_db() {
             "description",
             "folder_size",
             "git",
+            "glue_modules",
             "health",
             "icon",
             "installable",
