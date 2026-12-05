@@ -38,6 +38,10 @@ struct CollectorFile {
     /// Named workflows (see `workflow`), on top of the built-in ones.
     #[serde(default)]
     workflows: HashMap<String, Workflow>,
+    /// Read OCA's "Must Have" module lists too (see `must_have.rs`).
+    #[serde(default)]
+    #[allow(dead_code)] // read by `oca_must_have`, in the job child
+    oca_must_have: bool,
     sources: Vec<CollectorSource>,
 }
 
@@ -111,6 +115,7 @@ pub fn load_jobs(path: &str) -> Result<Vec<Vec<String>>, String> {
         templates,
         workflows,
         sources,
+        ..
     } = Config::builder()
         .add_source(config::File::with_name(path))
         .build()
@@ -300,6 +305,16 @@ pub fn read_secret(file: &str, env_var: &str) -> Option<String> {
 /// `load_jobs` already validated the file; a job re-reads it when it starts.
 pub fn load_workflows(path: &str) -> Result<HashMap<String, Workflow>, String> {
     oghworkflow::layered(path, &oghworkflow::file_workflows(path)?)
+}
+
+/// `oca_must_have: true` in the collector config (see `must_have.rs`). No
+/// config file, or an unreadable one, = off: `load_jobs` already validated it.
+pub fn oca_must_have(path: &str) -> bool {
+    Config::builder()
+        .add_source(config::File::with_name(path).required(false))
+        .build()
+        .and_then(|c| c.get_bool("oca_must_have"))
+        .unwrap_or(false)
 }
 
 #[derive(Debug)]

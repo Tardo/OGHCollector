@@ -394,6 +394,7 @@ pub async fn route(
         upstream,
         locations,
         used_by,
+        must_have,
     ) = web::block(move || {
         let mut conn = pool.get().unwrap();
         let modules = models::module::get_by_technical_name_organization_name(
@@ -402,6 +403,11 @@ pub async fn route(
             &org,
         );
         // Client project names: only where the projects pages are on.
+        // OCA's lists name OCA modules: a module of that name elsewhere may be other code.
+        let must_have = match SERVER_CONFIG.get_oca_must_have_enabled() && org == "OCA" {
+            true => models::oca_must_have::lists_of(&mut conn, &technical_name),
+            false => Vec::new(),
+        };
         let used_by = match SERVER_CONFIG.get_projects_enabled() {
             true => module_projects(&mut area.get().unwrap(), &org, &technical_name),
             false => Vec::new(),
@@ -451,6 +457,7 @@ pub async fn route(
             upstream,
             locations,
             used_by,
+            must_have,
         )
     })
     .await?;
@@ -487,6 +494,7 @@ pub async fn route(
                     locations => locations,
                     used_by_count => used_by.iter().map(|(_, p)| p.len()).sum::<usize>(),
                     used_by => used_by,
+                    must_have => must_have,
                 )
             ),
         )?

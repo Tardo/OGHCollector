@@ -29,6 +29,7 @@ pub struct OGHServerConfig {
     semantic_search_enabled: bool,
     health_score_enabled: bool,
     projects_enabled: bool,
+    oca_must_have_enabled: bool,
     cache_warmup: bool,
     auth_enabled: bool,
     auth_user_header: String,
@@ -93,6 +94,7 @@ impl OGHServerConfig {
             api_enabled && settings.get_bool("semantic_search_enabled").unwrap_or(true);
         let health_score_enabled = settings.get_bool("health_score_enabled").unwrap_or(true);
         let projects_enabled = settings.get_bool("projects_enabled").unwrap_or(false);
+        let oca_must_have_enabled = settings.get_bool("oca_must_have_enabled").unwrap_or(false);
         let cache_warmup = settings.get_bool("cache_warmup").unwrap_or(true);
         let auth_enabled = settings.get_bool("auth_enabled").unwrap_or(false);
         let auth_user_header = settings
@@ -139,6 +141,7 @@ impl OGHServerConfig {
             semantic_search_enabled,
             health_score_enabled,
             projects_enabled,
+            oca_must_have_enabled,
             cache_warmup,
             auth_enabled,
             auth_user_header,
@@ -227,6 +230,10 @@ impl OGHServerConfig {
 
     pub fn get_projects_enabled(&self) -> bool {
         self.projects_enabled
+    }
+
+    pub fn get_oca_must_have_enabled(&self) -> bool {
+        self.oca_must_have_enabled
     }
 
     pub fn get_mcp_url(&self) -> &String {

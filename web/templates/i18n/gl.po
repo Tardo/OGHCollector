@@ -2480,3 +2480,36 @@ msgstr "Actívase con"
 
 msgid "with this one alone"
 msgstr "só con este"
+
+msgid "OCA Must Have"
+msgstr "OCA Must Have"
+
+msgid "The module lists the Odoo Community Association recommends for every Odoo project, copied from {0}. The lists and their texts are OCA's; the collected versions are this site's."
+msgstr "As listas de módulos que a Odoo Community Association recomenda para todo proxecto Odoo, copiadas de {0}. As listas e os seus textos son da OCA; as versións recompiladas, deste sitio."
+
+msgid "Last read"
+msgstr "Última lectura"
+
+msgid "Source list"
+msgstr "Lista orixinal"
+
+msgid "Collected versions"
+msgstr "Versións recompiladas"
+
+msgid "Links"
+msgstr "Ligazóns"
+
+msgid "Not collected"
+msgstr "Non recompilado"
+
+msgid "OCA Apps"
+msgstr "OCA Apps"
+
+msgid "The lists haven't been read yet: set {0} in the collector config and run the collector."
+msgstr "As listas aínda non se leron: activa {0} na configuración do collector e execútao."
+
+msgid "In the list of modules OCA recommends for every Odoo project (odoo-community.org)"
+msgstr "Na lista de módulos que a OCA recomenda para todo proxecto Odoo (odoo-community.org)"
+
+msgid "Source list on odoo-community.org"
+msgstr "Lista orixinal en odoo-community.org"

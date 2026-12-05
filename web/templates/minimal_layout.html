@@ -62,7 +62,7 @@
 
 {% set nav_sections = {
     "dashboard": "Overview",
-    "modules": "Explore", "module": "Explore", "module_compare": "Explore", "migration": "Explore", "atlas": "Explore", "localization": "Explore",
+    "modules": "Explore", "module": "Explore", "module_compare": "Explore", "migration": "Explore", "atlas": "Explore", "localization": "Explore", "oca_must_have": "Explore",
     "committers": "Explore", "committer": "Explore",
     "osv": "Security", "scan": "Security",
     "favorites": "Workspace", "pack": "Workspace",
@@ -97,6 +97,9 @@
                     {{ nav_item("/migration", "compare_arrows", "Version migration", page_name == 'migration') }}
                     {{ nav_item("/atlas", "hub", "Dependency atlas", page_name == 'atlas') }}
                     {{ nav_item("/localization", "public", "Localizations", page_name == 'localization') }}
+                    {% if OCA_MUST_HAVE_ENABLED %}
+                    {{ nav_item("/oca-must-have", "verified", "OCA Must Have", page_name == 'oca_must_have') }}
+                    {% endif %}
                     {{ nav_item("/committers", "groups", "Committers", page_name in ['committers', 'committer']) }}
                 </ul>
                 <div class="app-nav-group{{ not SCAN_ENABLED and ' dev-only' or '' }}">{{ "Security"|t }}</div>

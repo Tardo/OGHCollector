@@ -17,6 +17,7 @@ pub mod mcp_info;
 pub mod migration;
 pub mod module;
 pub mod modules;
+pub mod oca_must_have;
 pub mod osv;
 pub mod pack;
 pub mod projects;

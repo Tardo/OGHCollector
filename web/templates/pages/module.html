@@ -59,6 +59,9 @@
     <div>
         <h1>{{ modules[0].name if modules else technical_name }}</h1>
         <p class="page-header-desc"><code>{{ technical_name }}</code>{% if modules %} &middot; {{ modules[0].organization }}/{{ modules[0].repository }}{% endif %}</p>
+        {% if must_have %}
+        <p class="module-must-have">{% for l in must_have %}<a class="module-must-have-badge" href="/oca-must-have#{{ l.list_url | split('/') | last }}" title="{{ 'In the list of modules OCA recommends for every Odoo project (odoo-community.org)'|t }}"><span class="material-icons" aria-hidden="true">verified</span> {{ "OCA Must Have"|t }} <span class="module-must-have-list">{{ l.list_name }}</span></a> <a class="module-must-have-source" href="{{ l.list_url }}" target="_blank" rel="noopener" title="{{ 'Source list on odoo-community.org'|t }}"><span class="material-icons" aria-hidden="true">open_in_new</span><span class="visually-hidden">{{ 'Source list on odoo-community.org'|t }}</span></a>{% endfor %}</p>
+        {% endif %}
         {{ upstream_lines }}
         {% if used_by %}
         <div class="page-header-desc module-upstream" title="{{ 'Doodba projects whose addons.yaml enables it'|t }}"><span class="material-icons" aria-hidden="true">inventory_2</span>

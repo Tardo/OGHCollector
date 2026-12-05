@@ -309,6 +309,19 @@ diesel::table! {
 }
 
 diesel::table! {
+    oca_must_have (list_url, technical_name) {
+        list_name -> Text,
+        list_url -> Text,
+        position -> Integer,
+        technical_name -> Text,
+        description -> Text,
+        apps_url -> Nullable<Text>,
+        repository_url -> Nullable<Text>,
+        update_date -> Text,
+    }
+}
+
+diesel::table! {
     openupgrade_rename (version_odoo, old_name) {
         version_odoo -> Integer,
         old_name -> Text,
@@ -426,6 +439,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     module_security_warning,
     module_version,
     module_view,
+    oca_must_have,
     openupgrade_rename,
     pull_request,
     pull_request_history,

@@ -33,6 +33,7 @@ mod golden;
 mod instance;
 mod listen;
 mod migration;
+mod must_have;
 mod openupgrade;
 mod project_workflow;
 mod pull_requests;
@@ -429,7 +430,7 @@ async fn main() {
     let args: Vec<String> = env::args().collect();
     let usage = || -> ! {
         eprintln!(
-            "Usage: oghcollector [--config <file>] [--check|--listen|--workspaces]\n       oghcollector --embeddings\n       oghcollector <source>[:<paths>] <version>[,<version>...] [<git> [<workspaces>|all [migration|full [<workflows>|-]]]]"
+            "Usage: oghcollector [--config <file>] [--check|--listen|--workspaces]\n       oghcollector --embeddings|--oca-must-have\n       oghcollector <source>[:<paths>] <version>[,<version>...] [<git> [<workspaces>|all [migration|full [<workflows>|-]]]]"
         );
         std::process::exit(2);
     };
@@ -445,6 +446,10 @@ async fn main() {
                 // Only the embeddings pass: what `listen` runs after its jobs.
                 "--embeddings" => {
                     return embeddings::update_embeddings(&mut open_db().get().unwrap())
+                }
+                // Only OCA's "Must Have" lists, read now.
+                "--oca-must-have" => {
+                    return must_have::refresh(&mut open_db().get().unwrap()).await;
                 }
                 _ => usage(),
             }
@@ -612,6 +617,9 @@ async fn main() {
     .await;
 
     openupgrade::sync(&mut conn, *odoo_ver).await;
+    if config::oca_must_have(config_path()) {
+        must_have::sync(&mut conn).await;
+    }
 
     log::info!("Scanning '{}' repos for pull requests...", repo_infos.len());
     let mut budget = pull_requests::Budget {

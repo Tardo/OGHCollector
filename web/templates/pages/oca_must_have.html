@@ -1,0 +1,58 @@
+{# Copyright 2026 Alexandre D. Díaz #}
+{% extends "minimal_layout.html" %}
+{% set meta_title = "OCA Must Have" %}
+{% set meta_description = "The module lists OCA recommends for every Odoo project, as published on odoo-community.org, with the Odoo versions collected for each module." %}
+{% block content %}
+{{ super() }}
+<header class="page-header">
+    <h1>{{ "OCA Must Have"|t }}</h1>
+    {% set _source %}<a href="{{ must_have_source_url }}" target="_blank" rel="noopener">odoo-community.org</a>{% endset %}
+    <p class="page-header-desc">{{ "The module lists the Odoo Community Association recommends for every Odoo project, copied from {0}. The lists and their texts are OCA's; the collected versions are this site's."|t(_source) }}</p>
+    <p class="page-header-desc">
+        {{ "Source"|t }}: <a href="{{ must_have_source_url }}" target="_blank" rel="noopener">{{ must_have_source_url }}</a>
+        {% if must_have_last_update %} · {{ "Last read"|t }}: <time datetime="{{ must_have_last_update }}Z">{{ must_have_last_update }} UTC</time>{% endif %}
+    </p>
+</header>
+
+{% for list in must_have_lists %}
+<section class="panel mb-4" id="{{ list.url | split('/') | last }}">
+    <header class="panel-header">
+        <h2>{{ list.name }} <span class="badge text-bg-light border">{{ list.modules | length }}</span></h2>
+        <a href="{{ list.url }}" target="_blank" rel="noopener">{{ "Source list"|t }} <span class="material-icons" aria-hidden="true">open_in_new</span></a>
+    </header>
+    <table class="table table-sm mb-0">
+        <thead>
+            <tr>
+                <th scope="col">{{ "Module"|t }}</th>
+                <th scope="col">{{ "Description"|t }}</th>
+                <th scope="col">{{ "Collected versions"|t }}</th>
+                <th scope="col">{{ "Links"|t }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for module in list.modules %}
+            <tr>
+                <td>
+                    {% if module.org_name %}
+                    <a href="/module/{{ module.org_name | urlencode }}/{{ module.technical_name | urlencode }}"><code>{{ module.technical_name }}</code></a>
+                    {% else %}
+                    <code>{{ module.technical_name }}</code>
+                    {% endif %}
+                </td>
+                <td>{{ module.description }}</td>
+                <td>{% if module.versions %}{{ module.versions | join(', ') }}{% else %}<span class="text-body-secondary">{{ "Not collected"|t }}</span>{% endif %}</td>
+                <td class="text-nowrap">
+                    {% if module.apps_url %}<a href="{{ module.apps_url }}" target="_blank" rel="noopener">{{ "OCA Apps"|t }}</a>{% endif %}
+                    {% if module.apps_url and module.repository_url %} · {% endif %}
+                    {% if module.repository_url %}<a href="{{ module.repository_url }}" target="_blank" rel="noopener">GitHub</a>{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% else %}
+{% set _flag %}<code>oca_must_have: true</code>{% endset %}
+<p class="text-body-secondary">{{ "The lists haven't been read yet: set {0} in the collector config and run the collector."|t(_flag) }}</p>
+{% endfor %}
+{% endblock %}

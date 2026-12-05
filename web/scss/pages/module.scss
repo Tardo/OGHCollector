@@ -8,6 +8,40 @@
     > div:not(.module-header-actions) { min-width: 0; overflow-wrap: anywhere; }
 
     // OpenUpgrade rename/merge, under the technical name.
+    // OCA "Must Have": meant to stand out in the header.
+    .module-must-have {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.35rem 0.75rem;
+        margin: 0.4rem 0 0;
+    }
+    .module-must-have-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.25rem 0.7rem;
+        border-radius: 999px;
+        background: var(--ommd-accent);
+        color: var(--bs-body-bg);
+        font-weight: 600;
+        font-size: 0.85rem;
+        text-decoration: none;
+
+        &:hover, &:focus-visible { color: var(--bs-body-bg); filter: brightness(1.1); }
+        .material-icons { font-size: 1.1em; }
+    }
+    .module-must-have-list {
+        font-weight: 400;
+        padding-left: 0.45rem;
+        border-left: 1px solid currentColor;
+    }
+    .module-must-have-source {
+        color: var(--bs-secondary-color);
+        margin-left: -0.4rem;
+        .material-icons { font-size: 1rem; vertical-align: -0.15em; }
+    }
+
     .module-upstream {
         margin-top: 0.25rem;
 

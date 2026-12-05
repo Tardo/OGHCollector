@@ -305,6 +305,11 @@ async fn main() -> std::io::Result<()> {
                 }
             })
             .configure(|cfg| {
+                if SERVER_CONFIG.get_oca_must_have_enabled() {
+                    cfg.service(routes::oca_must_have::route);
+                }
+            })
+            .configure(|cfg| {
                 if SERVER_CONFIG.get_scan_enabled() {
                     cfg.service(routes::scan::route)
                         .service(routes::scan::route_run);

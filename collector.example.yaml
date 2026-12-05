@@ -51,6 +51,11 @@
 # of the same group. Patches that are GitHub PRs get their state (merged,
 # closed) in a GitLab job only when a GitHub token is set too.
 #
+# oca_must_have: true also keeps a copy of OCA's "Must Have" module lists
+# (https://www.odoo-community.org/resources/documentation), read again when
+# older than 6h; the server shows them with `oca_must_have_enabled: true`
+# (default: false).
+#
 # Unknown keys are errors. JSON or TOML with the same keys also work
 # (`--config collector.json`).
 templates:

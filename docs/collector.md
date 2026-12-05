@@ -98,6 +98,21 @@ kept. Each failed job is also recorded as a `Scan failed for '<source>' [<versio
 error in the portal's event log (`/logs`, and its Atom feed). API rate limits are waited out
 (up to an hour) and server/network errors retried before giving up.
 
+### OCA "Must Have" lists
+
+`oca_must_have: true` (top level, default `false`) also keeps a copy of the module lists OCA
+recommends for every Odoo project (Base, Accounting, Sales, Purchases, Projects, Stock), read from
+<https://www.odoo-community.org/resources/documentation> and the list pages it links. The first job
+that finds the stored copy older than 6 hours reads them again and replaces it whole, so a batch reads
+them once; a failure, or a list that comes back empty (the page changed), only warns and keeps the
+stored copy. `oghcollector --oca-must-have` reads them right away. The server shows them at
+`/oca-must-have` with `oca_must_have_enabled: true`.
+
+```yaml
+oca_must_have: true
+sources: [...]
+```
+
 `workflows.yaml` is always **required** and `collector.yaml` whenever the collector has to read the sources from it (no source argument, the `--listen` daemon): without them it fails with an error saying which file is missing. A single run with arguments (`oghcollector OCA 18.0`) needs no `collector.yaml`. The
 image doesn't contain them; `docker-compose.yaml` bind-mounts `./collector.yaml` and `./workflows.yaml`
 read-only into `/app` (collector and server), so edits apply on the next run without rebuilding. Create
