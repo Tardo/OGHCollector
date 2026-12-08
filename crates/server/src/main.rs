@@ -235,6 +235,15 @@ async fn main() -> std::io::Result<()> {
                     .service(afs::Files::new("/", "./static/auto/chunks")),
             )
             .service(
+                // self-hosted fonts carry their version in the file name (web/scss/_fonts.scss)
+                web::scope("/static/fonts")
+                    .wrap(
+                        DefaultHeaders::new()
+                            .add(("Cache-Control", "public, max-age=31536000, immutable")),
+                    )
+                    .service(afs::Files::new("/", "./static/fonts")),
+            )
+            .service(
                 // everything else here (entry bundles, mirlo.mjs/module-search.mjs,
                 // page CSS, favicon) keeps the same filename across deploys, so it
                 // must always revalidate rather than being cached as immutable;

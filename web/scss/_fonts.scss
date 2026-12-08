@@ -1,0 +1,32 @@
+// Copyright 2026 Alexandre D. Díaz
+// Self-hosted copies of the Google Fonts the UI used (static/fonts/, licenses beside them).
+// DM Sans and Space Grotesk are variable: one file per subset covers 400-700. Only latin and
+// latin-ext (en/es/gl). The version is in the file name because /static/fonts is served
+// immutable: a new font file needs a new name, and base_layout.html preloads two of them.
+
+$latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+  U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+$latin-ext: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+  U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+
+@each $family, $file in ('DM Sans': 'dm-sans-v17', 'Space Grotesk': 'space-grotesk-v22') {
+  @each $subset, $range in ('latin': $latin, 'latin-ext': $latin-ext) {
+    @font-face {
+      font-family: $family;
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url('/static/fonts/#{$file}-#{$subset}.woff2') format('woff2');
+      unicode-range: $range;
+    }
+  }
+}
+
+// block, not swap: swapping would flash the ligature names ("search", "star") as text.
+@font-face {
+  font-family: 'Material Icons';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('/static/fonts/material-icons-v145.woff2') format('woff2');
+}
