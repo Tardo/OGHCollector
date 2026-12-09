@@ -2087,7 +2087,7 @@ fn manifest_strs(manifest: &Bound<'_, PyDict>, key: &str) -> Vec<String> {
 
 /// A manifest parsed with `ast.literal_eval`, like Odoo's own loader: nothing
 /// in it runs. For PR heads, which come from anyone's fork (`read_manifest` does the
-/// same, except for Odoo < 11.0, which falls back to `eval`).
+/// same for branches).
 pub(crate) fn literal_manifest(path: &std::path::Path) -> Result<serde_json::Value, String> {
     const SRC: &std::ffi::CStr = c"import ast, json
 def load(path):
@@ -2125,13 +2125,21 @@ pub struct GitInfo {
 #[derive(Debug)]
 pub struct OGHCollectorAnalyzer {
     version_odoo: u8,
+    /// The source is `trusted: true` (`collector.yaml`): `read_manifest` may `eval`.
+    trusted: bool,
 }
 
 impl OGHCollectorAnalyzer {
     pub fn new(version_odoo: &u8) -> OGHCollectorAnalyzer {
         OGHCollectorAnalyzer {
             version_odoo: *version_odoo,
+            trusted: false,
         }
+    }
+
+    /// For a `trusted: true` source.
+    pub fn trusted(self, trusted: bool) -> OGHCollectorAnalyzer {
+        OGHCollectorAnalyzer { trusted, ..self }
     }
 
     pub(crate) fn is_odoo_module_folder(
@@ -2349,17 +2357,21 @@ impl OGHCollectorAnalyzer {
         Python::attach(|py| {
             let code = fs::read_to_string(manifest_path)
                 .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
-            let code = CString::new(code)
-                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-            // Like Odoo's loader (>= 11.0): nothing in the manifest runs. Older ones may hold
-            // expressions `literal_eval` refuses, so only they fall back to `eval`.
+            // Like Odoo's loader (>= 11.0): nothing in the manifest runs. Any branch of a
+            // collected org is attacker-reachable, so an older manifest `literal_eval`
+            // refuses is unreadable, unless its source is `trusted` (`collector.yaml`): then
+            // it's `eval`ed, as Odoo < 11.0 did.
             let literal = py
                 .import("ast")?
                 .getattr("literal_eval")?
-                .call1((code.to_string_lossy().as_ref(),));
+                .call1((code.as_str(),));
             let manifest = match literal {
                 Ok(value) => value,
-                Err(_) if self.version_odoo < 110 => py.eval(&code, None, None)?,
+                Err(_) if self.trusted && self.version_odoo < 110 => {
+                    let code = CString::new(code)
+                        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+                    py.eval(&code, None, None)?
+                }
                 Err(err) => return Err(err),
             }
             .cast_into::<PyDict>()?;
@@ -2632,7 +2644,7 @@ mod tests {
     }
 
     #[test]
-    fn read_manifest_runs_code_only_before_odoo_11() {
+    fn read_manifest_runs_code_only_for_trusted_sources_before_odoo_11() {
         let dir = std::env::temp_dir().join(format!("ogh-manifest-eval-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let (path, marker) = (dir.join("__manifest__.py"), dir.join("ran"));
@@ -2645,8 +2657,20 @@ mod tests {
             OGHCollectorAnalyzer::new(&v).read_manifest("o", "r", "x", &path.to_string_lossy())
         };
         assert!(read(170).is_err());
-        assert!(!marker.exists(), "17.0 manifest was executed");
-        assert!(read(100).is_ok());
+        assert!(read(61).is_err());
+        assert!(!marker.exists(), "a manifest was executed");
+        // A `trusted` source: Odoo < 11.0 manifests are `eval`ed, as Odoo did; never later ones.
+        let trusted = |v: u8| {
+            OGHCollectorAnalyzer::new(&v).trusted(true).read_manifest(
+                "o",
+                "r",
+                "x",
+                &path.to_string_lossy(),
+            )
+        };
+        assert!(trusted(170).is_err());
+        assert!(!marker.exists(), "a 17.0 manifest was executed");
+        assert!(trusted(100).is_ok());
         fs::remove_dir_all(&dir).unwrap();
     }
 

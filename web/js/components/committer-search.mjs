@@ -17,7 +17,13 @@ class CommitterSearch extends SearchDropdown {
     const item = document.createElement('a');
     item.classList.add('item');
     item.href = `/committer/${encodeURIComponent(committer.name)}`;
-    item.innerHTML = `<div>${committer.name}</div><div class="info">${committer.total_commits} commits - ${committer.modules_touched} modules</div>`;
+    // Names come from git authors: text, never markup.
+    const el_name = document.createElement('div');
+    el_name.textContent = committer.name;
+    const el_info = document.createElement('div');
+    el_info.classList.add('info');
+    el_info.textContent = `${committer.total_commits} commits - ${committer.modules_touched} modules`;
+    item.append(el_name, el_info);
     item_container.appendChild(item);
     return item_container;
   }

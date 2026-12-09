@@ -18,7 +18,8 @@ fn api_key(req: &HttpRequest) -> Option<String> {
     if !SERVER_CONFIG.get_auth_enabled() {
         return None;
     }
-    let secret = oghutils::mcp_key::secret()?;
+    // A too short secret stops the server at startup (`main.rs`).
+    let secret = oghutils::mcp_key::secret().ok().flatten()?;
     let id = req
         .headers()
         .get(SERVER_CONFIG.get_auth_user_header())?
@@ -42,7 +43,8 @@ pub async fn route(tmpl_env: MiniJinjaRenderer, req: HttpRequest) -> Result<Http
             ..get_minijinja_context(&req),
             ..context!(
                 page_name => "mcp_info",
-                MCP_KEY => key.clone()
+                MCP_KEY => key.clone(),
+                API_KEYS => crate::middlewares::api_key::enabled()
             )
         ),
     )?;

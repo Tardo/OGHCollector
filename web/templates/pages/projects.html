@@ -148,7 +148,7 @@
                 <tbody>
                     {% for p in fleet_patches %}
                     <tr>
-                        <td class="dash-name" title="{{ p.repo }} {{ p.git_ref }}">{% if p.url %}<a href="{{ p.url }}" rel="noopener">{{ p.git_ref }}</a>{% else %}{{ p.git_ref }}{% endif %} <span class="dash-meta">{{ p.repo }}</span></td>
+                        <td class="dash-name" title="{{ p.repo }} {{ p.git_ref }}">{% if p.url %}<a href="{{ p.url | safe_url }}" rel="noopener">{{ p.git_ref }}</a>{% else %}{{ p.git_ref }}{% endif %} <span class="dash-meta">{{ p.repo }}</span></td>
                         <td>{% if p.state in ['merged', 'closed'] %}<span class="dash-flag">{{ p.state }}</span>{% else %}<span class="dash-meta">{{ p.state or '-' }}</span>{% endif %}</td>
                         <td class="dash-meta">{% for o, r, v in p.projects %}<a href="/project/{{ o | urlencode }}/{{ r | urlencode }}/{{ v | urlencode }}">{{ r }} {{ v }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td>
                     </tr>

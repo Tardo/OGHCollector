@@ -6,19 +6,8 @@
 {{ super() }}
 
     <link type="text/css" rel="stylesheet" href="/static/auto/web/scss/pages/modules.css" as="style">
-    {# The inline search fetches this list only after modules.mjs and its chunks load:
-       start it now. URL must match withWorkspace() (utils/workspace.mjs) byte for byte,
-       or the list downloads twice. #}
-    <script>
-        {
-            const link = document.createElement('link');
-            link.rel = 'preload';
-            link.as = 'fetch';
-            link.crossOrigin = 'anonymous';
-            link.href = '/common/odoo/module/list?ws=' + (document.cookie.match(/(?:^|;\s*)workspace=([^;]*)/)?.[1] ?? '');
-            document.head.append(link);
-        }
-    </script>
+    {# Starts the module list download early (static/js/modules-preload.js) #}
+    <script src="/static/js/modules-preload.js"></script>
     <script type="module" src="/static/auto/modules.mjs" async></script>
 {% endblock %}
 {% block content %}

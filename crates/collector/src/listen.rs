@@ -31,8 +31,10 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::Bytes;
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
 use hmac::{Hmac, Mac};
@@ -42,6 +44,20 @@ use subtle::ConstantTimeEq;
 use sqlitedb::models;
 
 use crate::config;
+
+/// A delivery is anonymous until its body is read (GitHub signs the body): at most this many
+/// buffer one at a time (≤25 MiB each), none for longer than `WEBHOOK_TIMEOUT`.
+static WEBHOOK_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(30);
+
+async fn bounded(req: Request, next: Next) -> Response {
+    let Ok(_slot) = WEBHOOK_SLOTS.try_acquire() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    tokio::time::timeout(WEBHOOK_TIMEOUT, next.run(req))
+        .await
+        .unwrap_or_else(|_| StatusCode::REQUEST_TIMEOUT.into_response())
+}
 
 #[derive(Default)]
 struct Queue {
@@ -431,7 +447,10 @@ pub async fn run(path: &str) {
         log::info!("Webhooks listening on http://{addr}{{{}}}", hooks.join(","));
         // axum's 2MB default would 413 a push touching thousands of files.
         // `layer` after the routes: it only wraps those already added.
-        axum::serve(listener, router.layer(DefaultBodyLimit::max(25 << 20))).await
+        let router = router
+            .layer(DefaultBodyLimit::max(25 << 20))
+            .layer(middleware::from_fn(bounded));
+        axum::serve(listener, router).await
     };
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .expect("Can't handle SIGTERM");
@@ -450,9 +469,19 @@ mod tests {
     use super::*;
 
     fn job(origin: &str, ver: &str, git: &str) -> Vec<String> {
-        [origin, ver, git, "all", "migration", "default", "-", "-"]
-            .map(str::to_string)
-            .to_vec()
+        [
+            origin,
+            ver,
+            git,
+            "all",
+            "migration",
+            "default",
+            "-",
+            "-",
+            "-",
+        ]
+        .map(str::to_string)
+        .to_vec()
     }
 
     #[test]

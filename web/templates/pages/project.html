@@ -33,10 +33,10 @@
     <div class="page-header-actions">
         <a class="btn btn-outline-secondary btn-sm" href="{{ repo_url }}/tree/{{ version | urlencode }}" target="_blank" rel="noopener"><span class="material-icons" aria-hidden="true">code</span> {{ "Repository"|t }}</a>
         {% if deploy.prod_url %}
-        <a class="btn btn-outline-secondary btn-sm" href="{{ deploy.prod_url }}" target="_blank" rel="noopener"><span class="material-icons" aria-hidden="true">public</span> {{ "Production"|t }}</a>
+        <a class="btn btn-outline-secondary btn-sm" href="{{ deploy.prod_url | safe_url }}" target="_blank" rel="noopener"><span class="material-icons" aria-hidden="true">public</span> {{ "Production"|t }}</a>
         {% endif %}
         {% if deploy.demo_url %}
-        <a class="btn btn-outline-secondary btn-sm" href="{{ deploy.demo_url }}" target="_blank" rel="noopener"><span class="material-icons" aria-hidden="true">science</span> {{ "Demo"|t }}</a>
+        <a class="btn btn-outline-secondary btn-sm" href="{{ deploy.demo_url | safe_url }}" target="_blank" rel="noopener"><span class="material-icons" aria-hidden="true">science</span> {{ "Demo"|t }}</a>
         {% endif %}
         {% if targets %}
         <a class="btn btn-outline-secondary btn-sm" href="/doodba/migration?project={{ p.org_name | urlencode }}/{{ p.repository | urlencode }}/{{ version }}&to={{ targets[-1] }}"><span class="material-icons" aria-hidden="true">upgrade</span> {{ "Plan migration"|t }}</a>
@@ -134,7 +134,7 @@
         <article class="panel" id="inst-{{ env }}" aria-labelledby="inst-{{ env }}-title">
             <div class="panel-header">
                 <h3 id="inst-{{ env }}-title"><span class="prj-dot{% if inst.error %} is-danger{% elif missing or drift %} is-warn{% endif %}" aria-hidden="true"></span>{{ label|t }}</h3>
-                <a href="{{ inst.url }}" target="_blank" rel="noopener" class="prj-url">{{ inst.url | replace("https://", "") }}</a>
+                <a href="{{ inst.url | safe_url }}" target="_blank" rel="noopener" class="prj-url">{{ inst.url | replace("https://", "") }}</a>
             </div>
             <div class="panel-body">
                 {% if inst.server_version or inst.modules %}
@@ -232,7 +232,7 @@
                     {% for m in patches %}
                     <tr>
                         <td>{{ m.repo }}</td>
-                        <td class="dash-name">{% if m.url %}<a href="{{ m.url }}" target="_blank" rel="noopener">{{ m.git_ref }}</a>{% else %}<code>{{ m.git_ref }}</code>{% endif %} <span class="dash-meta">{{ m.remote }}</span></td>
+                        <td class="dash-name">{% if m.url %}<a href="{{ m.url | safe_url }}" target="_blank" rel="noopener">{{ m.git_ref }}</a>{% else %}<code>{{ m.git_ref }}</code>{% endif %} <span class="dash-meta">{{ m.remote }}</span></td>
                         <td>
                             {%- if m.state == 'merged' %}<span class="badge text-bg-warning" title="{{ 'Can leave repos.yaml once the base has it'|t }}">{{ "Merged"|t }}</span>
                             {%- elif m.state == 'closed' %}<span class="badge text-bg-danger" title="{{ 'Never merged upstream'|t }}">{{ "Closed"|t }}</span>
@@ -320,7 +320,7 @@
                 <tbody>
                     {% for l in linters %}
                     <tr>
-                        <td class="dash-name" title="{{ l.repo }}"><a href="{{ l.repo }}" target="_blank" rel="noopener">{{ l.hook }}</a></td>
+                        <td class="dash-name" title="{{ l.repo }}"><a href="{{ l.repo | safe_url }}" target="_blank" rel="noopener">{{ l.hook }}</a></td>
                         <td>{% if l.newest %}<span class="dash-flag">{{ l.rev[:12] }}</span>{% else %}{{ l.rev[:12] }}{% endif %}</td>
                         <td class="dash-meta">{% if l.newest %}{{ l.newest[:12] }}{% else %}<span class="material-icons prj-check" title="{{ 'this one'|t }}">check</span>{% endif %}</td>
                     </tr>

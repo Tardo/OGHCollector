@@ -39,17 +39,8 @@
            now, not once main.css is parsed. Icons are font-display: block, so they wait for it. #}
         <link rel="preload" href="/static/fonts/dm-sans-v17-latin.woff2" as="font" type="font/woff2" crossorigin>
         <link rel="preload" href="/static/fonts/material-icons-v145.woff2" as="font" type="font/woff2" crossorigin>
-        {# Applied before first paint so dev-only UI / theme / sidebar never flash wrong #}
-        <script>
-            document.documentElement.dataset.mode = localStorage.getItem('ommd_mode') || 'user';
-            document.documentElement.dataset.sidebar = localStorage.getItem('ommd_sidebar') || 'expanded';
-            {# Auto (no saved choice): light by day, dark by night on the visitor's clock; global, main.mjs reuses it #}
-            function ommdAutoTheme() {
-                const hour = new Date().getHours();
-                return hour >= 8 && hour < 20 ? 'light' : 'dark';
-            }
-            document.documentElement.dataset.bsTheme = localStorage.getItem('ommd_theme') || ommdAutoTheme();
-        </script>
+        {# Before first paint (theme/sidebar); a file: the CSP allows no inline script #}
+        <script src="/static/js/theme-init.js"></script>
         {# Global sheet first so page sheets (inside the block) override it #}
         <link type="text/css" rel="stylesheet" href="/static/auto/web/scss/main.css">
         {% block base_head_content %}{% endblock %}

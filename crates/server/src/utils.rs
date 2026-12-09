@@ -86,6 +86,41 @@ pub fn xml_escape(s: &str) -> String {
     out
 }
 
+/// The value of cookie `name` of the request (no percent-decoding: the server's
+/// cookies, `lang` and `workspace`, are plain ASCII names).
+pub fn cookie(req: &actix_web::HttpRequest, name: &str) -> Option<String> {
+    req.headers()
+        .get_all(actix_web::http::header::COOKIE)
+        .filter_map(|h| h.to_str().ok())
+        .flat_map(|h| h.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.trim_matches('"').to_string())
+}
+
+/// Whether `url` may go in an `href`: allowlist on the scheme, anything with a
+/// `:` before the first `/?#` must be http(s)/mailto, so `javascript:`,
+/// `java&#9;script:` & co. never get through; relative URLs pass.
+pub fn is_safe_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    match lower.find([':', '/', '?', '#']) {
+        Some(i) if lower[i..].starts_with(':') => {
+            ["http", "https", "mailto"].contains(&&lower[..i])
+        }
+        _ => true,
+    }
+}
+
+/// `safe_url` template filter: a URL taken from a repo (manifest `website`,
+/// Doodba deploy/patch/hook URLs) for an `href`; `#` when `is_safe_url` refuses it.
+pub fn safe_url(url: String) -> String {
+    if is_safe_url(&url) {
+        url
+    } else {
+        "#".to_string()
+    }
+}
+
 /// `markdown` template filter: renders a module description (OCA's
 /// `readme/DESCRIPTION.md`, else the manifest `description`) as HTML. The text
 /// comes from third-party repos, so raw HTML is shown as text and link/image
@@ -96,18 +131,10 @@ pub fn xml_escape(s: &str) -> String {
 pub fn markdown(text: Option<String>, img_base: Option<String>) -> Value {
     use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
     let safe_url = |url: CowStr<'static>| -> CowStr<'static> {
-        // Allowlist on the scheme: anything with a `:` before the first `/?#`
-        // must be one of these, so `java&#9;script:` & co. never get through.
-        let lower = url.to_ascii_lowercase();
-        match lower.find([':', '/', '?', '#']) {
-            Some(i) if lower[i..].starts_with(':') => {
-                if ["http", "https", "mailto"].contains(&&lower[..i]) {
-                    url
-                } else {
-                    CowStr::Borrowed("#")
-                }
-            }
-            _ => url,
+        if is_safe_url(&url) {
+            url
+        } else {
+            CowStr::Borrowed("#")
         }
     };
     // Images point into the module folder: `../static/..` from DESCRIPTION.md
@@ -253,7 +280,7 @@ pub fn pct(part: i64, total: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{avatar, markdown, num, xml_escape};
+    use super::{avatar, cookie, markdown, num, safe_url, xml_escape};
 
     #[test]
     fn test_markdown_is_sanitized() {
@@ -286,6 +313,40 @@ mod tests {
         ));
         assert!(html.contains(r#"src="https://github.com/OCA/web/raw/18.0/web_x/static/b.png""#));
         assert!(html.contains(r#"src="https://x.org/c.png""#) && html.contains(r##"src="#""##));
+    }
+
+    #[test]
+    fn test_cookie() {
+        let req = actix_web::test::TestRequest::default()
+            .insert_header(("Cookie", "a=1; workspace=oca ; lang=\"es\""))
+            .to_http_request();
+        assert_eq!(cookie(&req, "workspace").as_deref(), Some("oca"));
+        assert_eq!(cookie(&req, "lang").as_deref(), Some("es"));
+        assert_eq!(cookie(&req, "space"), None);
+        let bare = actix_web::test::TestRequest::default().to_http_request();
+        assert_eq!(cookie(&bare, "lang"), None);
+    }
+
+    #[test]
+    fn test_safe_url() {
+        for ok in [
+            "https://x.org",
+            "HTTP://x",
+            "mailto:a@b",
+            "www.x.org",
+            "/a:b",
+            "",
+        ] {
+            assert_eq!(safe_url(ok.into()), ok);
+        }
+        for bad in [
+            "javascript:alert(1)",
+            " JavaScript:x",
+            "java\tscript:x",
+            "data:text/html,x",
+        ] {
+            assert_eq!(safe_url(bad.into()), "#", "{bad:?}");
+        }
     }
 
     #[test]

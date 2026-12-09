@@ -12,13 +12,14 @@ documentation = "https://ommd.info"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-actix-web = "4"
-actix-files = "0.6"
+# No `http2`: h2 0.3 (RUSTSEC-2026-0258) and the server sits behind a proxy speaking HTTP/1.1.
+# No `cookies`: cookie 0.16 (RUSTSEC-2026-0594); `utils::cookie` reads the two the server uses.
+actix-web = { version = "4", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "unicode", "compat"] }
+actix-files = "0.7.4"
 actix-web-lab = "0.20"
 actix-cors = "0.6"
-actix-session = { version = "0.8", features = ["cookie-session"] }
 actix-multipart = "0.7"
-env_logger = "0.10"
+env_logger = "0.11"
 log = "0.4"
 array_tool = "1"
 reqwest = { version = "0.13", features = ["json"] }
@@ -42,7 +43,7 @@ urlencoding = "2.1"
 base64 = "0.22"
 diesel = { version = "2.3", features = ["sqlite", "r2d2"] }
 diesel_migrations = "2"
-rmcp = { version = "2.1.0", features = ["transport-streamable-http-server"] }
+rmcp = { version = "3.9", features = ["transport-streamable-http-server"] }
 axum = "0.8"
 hmac = "0.12"
 sha2 = "0.10"

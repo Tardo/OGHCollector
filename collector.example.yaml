@@ -24,8 +24,12 @@
 #             languages. URLs (domains_prod/domains_test) and database (postgres_dbname)
 #             come from the project's copier answers; the login and the password from
 #             OGHCOLLECTOR_DOODBA_SCAN_LOGIN and OGHCOLLECTOR_DOODBA_SCAN_PASSWORD (a
-#             secret reference, e.g. vault:secret/data/{repo}#odoo_password; both
+#             secret reference naming {repo}, e.g. vault:secret/data/{org}/{repo}#odoo_password; both
 #             required). See crates/collector/src/instance.rs (default: false)
+#   trusted:  true = whoever can push to its repos may run code in the collector:
+#             Odoo < 11.0 manifests that aren't plain literals are eval'ed (as
+#             Odoo < 11.0 itself did) instead of skipped. Only for sources you
+#             control, e.g. odoo/odoo (default: false)
 #   workspaces: portal workspaces its repos are shown in (default: all of
 #             them). Letters, digits, '-' and '_'. Entries with the same
 #             `source` share the union. Dependencies on modules of other

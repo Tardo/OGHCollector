@@ -48,6 +48,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_TARGET_LEN: usize = 2048;
 const MAX_RESPONSE_BODY: usize = 512 * 1024;
 const MAX_RESOLVED_ADDRS: usize = 8;
+// Ports an Odoo answers on: anything else would make the scanner a port-scan
+// oracle (timings, TLS or not) and send HTTP to SMTP/Redis/... of any host.
+const ALLOWED_PORTS: [u16; 5] = [80, 443, 8069, 8080, 8443];
 const MAX_MODULES: usize = 200;
 // ponytail: global cap; use authenticated per-client limits if this is exposed publicly.
 const MAX_CONCURRENT_SCANS: usize = 2;
@@ -321,6 +324,9 @@ pub async fn scan_instance(target: &str) -> ScanReport {
         .connect_timeout(CONNECT_TIMEOUT)
         .user_agent(USER_AGENT)
         .redirect(Policy::none())
+        // A proxy (HTTP(S)_PROXY/ALL_PROXY) would resolve the host itself,
+        // undoing the checks above, and could reach internal hosts.
+        .no_proxy()
         // Connect only to the public addresses resolved and checked above. This
         // prevents a hostname from rebinding to an internal address afterwards.
         .resolve_to_addrs(&scan_target.host, &scan_target.addrs)
@@ -571,18 +577,27 @@ async fn resolve_target(normalized: &str) -> Result<ScanTarget, String> {
     let port = url
         .port_or_known_default()
         .ok_or_else(|| "URL has no usable port".to_string())?;
-    // An IP literal (optionally an IPv6 in brackets) is checked directly;
+    if !ALLOWED_PORTS.contains(&port) {
+        return Err(format!(
+            "port {port} isn't scanned (only {ALLOWED_PORTS:?})"
+        ));
+    }
+    // An IP literal (an IPv6 one comes in brackets) is checked directly;
     // anything else is a hostname that must be resolved. Fail-closed: if
-    // resolution fails, reject rather than letting reqwest fall back to a
-    // bogus address.
-    let ips: Vec<IpAddr> = if let Ok(ip) = host.parse::<IpAddr>() {
-        vec![ip]
-    } else {
-        tokio::net::lookup_host((host.as_str(), port))
-            .await
-            .map_err(|e| format!("could not resolve host '{host}': {e}"))?
-            .map(|sa| sa.ip())
-            .collect()
+    // resolution fails or takes too long (it runs holding a scan permit),
+    // reject rather than letting reqwest fall back to a bogus address.
+    let ips: Vec<IpAddr> = match url.host() {
+        Some(url::Host::Ipv4(ip)) => vec![IpAddr::V4(ip)],
+        Some(url::Host::Ipv6(ip)) => vec![IpAddr::V6(ip)],
+        _ => tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            tokio::net::lookup_host((host.as_str(), port)),
+        )
+        .await
+        .map_err(|_| format!("could not resolve host '{host}': timed out"))?
+        .map_err(|e| format!("could not resolve host '{host}': {e}"))?
+        .map(|sa| sa.ip())
+        .collect(),
     };
     if ips.is_empty() {
         return Err(format!("could not resolve host '{host}'"));
@@ -628,7 +643,16 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
                 || first >= 240
         }
         IpAddr::V6(v6) => {
-            v6.to_ipv4_mapped().is_some_and(is_blocked_ipv4)
+            let seg = v6.segments();
+            // IPv4-mapped/-compatible (`::ffff:a.b.c.d`, `::a.b.c.d`), then the
+            // translation/tunnel prefixes that reach an embedded IPv4 through a
+            // gateway: NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4
+            // (`2002::/16`), Teredo (`2001::/32`); and deprecated site-local.
+            v6.to_ipv4().is_some_and(is_blocked_ipv4)
+                || (seg[0] == 0x64 && seg[1] == 0xff9b)
+                || seg[0] == 0x2002
+                || (seg[0] == 0x2001 && seg[1] == 0)
+                || (seg[0] & 0xffc0) == 0xfec0
                 || v6.is_loopback()
                 || v6.is_unique_local()
                 || v6.is_unicast_link_local()
@@ -918,11 +942,11 @@ fn name_org(name: &X509Name<'_>) -> Option<String> {
 fn client_verify_config() -> ClientConfig {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    // Reqwest can enable a second Rustls provider, so choose ring explicitly
+    // Reqwest can enable a second Rustls provider, so choose aws-lc-rs explicitly
     // instead of letting Rustls panic while resolving an ambiguous default.
-    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
-        .expect("ring supports Rustls default protocol versions")
+        .expect("aws-lc-rs supports Rustls default protocol versions")
         .with_root_certificates(roots)
         .with_no_client_auth()
 }
@@ -931,9 +955,9 @@ fn client_verify_config() -> ClientConfig {
 /// attempt to still extract the peer's certificate when the chain does not
 /// verify. The report marks such a certificate `verified: false`.
 fn client_fallback_config() -> ClientConfig {
-    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
-        .expect("ring supports Rustls default protocol versions")
+        .expect("aws-lc-rs supports Rustls default protocol versions")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(AcceptAllVerifier))
         .with_no_client_auth()
@@ -1905,6 +1929,14 @@ mod tests {
             "http://[::1]/",
             "http://[fe80::1]/",
             "http://[::ffff:127.0.0.1]/",
+            "http://[::10.0.0.1]/",
+            "http://[64:ff9b::a9fe:a9fe]/",
+            "http://[64:ff9b:1::1]/",
+            "http://[2002:a00:1::1]/",
+            "http://[2001:0:4136:e378::1]/",
+            "http://[fec0::1]/",
+            "http://8.8.8.8:22/",
+            "http://8.8.8.8:6379/",
         ] {
             assert!(validate_target(blocked).await.is_err(), "{blocked}");
         }

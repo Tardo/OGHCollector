@@ -239,9 +239,8 @@ class LogsViewer extends Component {
         cls: `log-row log-severity-${event.severity}`,
         time: time_part,
         type: event.event_type_name,
-        // ponytail: is_html rows are trusted, same boundary as the old
-        // `| safe` Jinja rendering; only pre-rewrite rows ever set it.
-        html: event.is_html ? event.message : escapeHtml(event.message),
+        // Always text: legacy `is_html` rows can quote repo-derived names.
+        html: escapeHtml(event.message),
       });
     }
     this.mirlo.state.entries.push(...entries);

@@ -358,7 +358,7 @@
                 <dt>{{ "Auto-installable"|t }}</dt>
                 <dd>{{ module.auto_install and "Yes" or "No" }}</dd>
                 <dt>{{ "Website"|t }}</dt>
-                <dd>{% if module.website %}<a href="{{ module.website }}">{{ module.website }}</a>{% else %}<span class="text-body-secondary">{{ "None"|t }}</span>{% endif %}</dd>
+                <dd>{% if module.website %}<a href="{{ module.website | safe_url }}" rel="noopener noreferrer">{{ module.website }}</a>{% else %}<span class="text-body-secondary">{{ "None"|t }}</span>{% endif %}</dd>
                 <dt>{{ "Last tracking update"|t }}</dt>
                 <dd>{{ module.update_date }}</dd>
                 <dt>{{ "Authors"|t }}</dt>

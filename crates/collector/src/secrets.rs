@@ -60,7 +60,8 @@ pub async fn expand(url: &str) -> Result<String, String> {
 async fn vault(path: &str, key: &str) -> Result<String, String> {
     let at = format!("vault:{path}#{key}");
     let addr = env::var("VAULT_ADDR").map_err(|_| format!("{at}: VAULT_ADDR isn't set"))?;
-    let mut client = gitclient::http_builder();
+    // No redirects: `X-Vault-Token` and the AppRole secret would follow to any host.
+    let mut client = gitclient::http_builder().redirect(reqwest::redirect::Policy::none());
     if let Ok(file) = env::var("VAULT_CACERT") {
         let pem = std::fs::read(&file).map_err(|e| format!("VAULT_CACERT {file}: {e}"))?;
         let certs = reqwest::Certificate::from_pem_bundle(&pem)

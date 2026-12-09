@@ -96,6 +96,19 @@ pub fn checkout(repo: &RepoInfo, branch: &str) -> bool {
                 log::error!("'{name}': checked out {other:?}, requested '{branch}'");
                 false
             }
+        }
+        // Anyone who lands a commit can add a symlink to a secret (`/run/secrets/*`,
+        // `/proc/self/environ`) as a README or icon the analyzer reads and stores. The next
+        // `reset --hard` restores them; the shared clone is never committed from.
+        && match cmd!("find", path, "-path", Path::new(path).join(".git"), "-prune", "-o", "-type", "l", "-exec", "rm", "-f", "--", "{}", "+")
+            .stdout_null()
+            .run()
+        {
+            Ok(_) => true,
+            Err(err) => {
+                log::error!("'{name}': cannot drop the symlinks of the checkout: {err}");
+                false
+            }
         };
     if on_branch {
         log::info!("Repo checked out: {name} @ {branch}");
@@ -551,7 +564,9 @@ mod tests {
             .unwrap();
         };
         git(&["init", "-q", "-b", "6.1"]);
-        git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        std::os::unix::fs::symlink("/etc/hostname", origin.join("leak")).unwrap();
+        git(&["add", "leak"]);
+        git(&["commit", "-q", "-m", "base"]);
         git(&["tag", "6.1"]); // OCA/account-financial-reporting has both
         git(&["branch", "7.0", "refs/heads/6.1"]);
         let client = GithubClient::new("", "");
@@ -564,6 +579,8 @@ mod tests {
                 .unwrap();
             assert_eq!(repo.branches, ["6.1", "7.0"], "8.0 doesn't exist: skipped");
             assert!(super::checkout(&repo, "7.0") && super::checkout(&repo, "6.1"));
+            let leak = std::path::Path::new(repo.get_clone_path()).join("leak");
+            assert!(std::fs::symlink_metadata(leak).is_err(), "symlink kept");
         }
         // No branch of the job: nothing to collect, not an error.
         assert!(client

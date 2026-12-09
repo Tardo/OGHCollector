@@ -10,16 +10,18 @@
 //! `search_count`).
 //! - `OGHCOLLECTOR_DOODBA_SCAN_LOGIN`: the Odoo user every instance has.
 //! - `OGHCOLLECTOR_DOODBA_SCAN_PASSWORD`: a secret reference (`secrets::get`: env/Docker secret
-//!   or `vault:<path>#<key>`, e.g. `vault:secret/data/{repo}#odoo_password`), `{repo}` replaced by
-//!   the repository's name first so each project has its own. A password or an API key
-//!   (Odoo >= 14) both work. Both are required when a source scans; `load_jobs` checks them.
+//!   or `vault:<path>#<key>`, e.g. `vault:secret/data/{org}/{repo}#odoo_password`), `{repo}`
+//!   replaced by the repository's name and `{org}` by its organization/group path first, so each
+//!   project has its own. `{repo}` is required: one shared password would go to whatever URL any
+//!   project's pusher writes. A password or an API key (Odoo >= 14) both work. Both are required
+//!   when a source scans; `load_jobs` checks them.
 //!
 //! No host allowlist (a deliberate choice): the URL comes from a file anyone with push access to
 //! the project repository writes, and that project's password goes to it. Only `https` URLs are
 //! called and redirects are never followed. A failed query keeps the last good answer and sets
 //! `error` (an outage never reads as "nothing installed"). An answer younger than `REUSE_FOR`
-//! (any project, same URL: a project's branches share their instances) is reused, not asked
-//! again. The password never reaches logs, errors or the DB: reqwest errors go without URL, and
+//! (same repository and URL: a project's branches share their instances; never another
+//! project's, which would store what that one's password read) is reused, not asked again. The password never reaches logs, errors or the DB: reqwest errors go without URL, and
 //! Odoo's own error text is cut short.
 use reqwest::Url;
 use serde_json::{json, Value};
@@ -60,30 +62,42 @@ impl Config {
             login: var("OGHCOLLECTOR_DOODBA_SCAN_LOGIN")?,
             password: var("OGHCOLLECTOR_DOODBA_SCAN_PASSWORD")?,
         };
-        oghworkflow::secret_ref(&fill(&config.password, "repo"))
+        oghworkflow::secret_ref(&fill(&config.password, "org/repo"))
             .map_err(|e| format!("OGHCOLLECTOR_DOODBA_SCAN_PASSWORD: {e}"))?;
+        if !config.password.contains("{repo}") {
+            return Err(
+                "OGHCOLLECTOR_DOODBA_SCAN_PASSWORD must name {repo}: one password per \
+                 project (a shared one goes to any URL a project's files name)"
+                    .to_string(),
+            );
+        }
         Ok(config)
     }
 }
 
-fn fill(text: &str, repo: &str) -> String {
-    text.replace("{repo}", repo)
+/// `{org}`/`{repo}` of `project` (`org[/sub]/repo`) filled into `text`.
+fn fill(text: &str, project: &str) -> String {
+    let (org, repo) = project.rsplit_once('/').unwrap_or(("", project));
+    text.replace("{org}", org).replace("{repo}", repo)
 }
 
 /// The instances of a project: each deployed environment with a URL is asked; one that isn't
 /// deployed (anymore) is dropped, one that can't be asked keeps its `stored` answer + `error`.
+/// `repo` = the project's full path (`org[/sub]/repo`), `repo_id` its `gh_repository` id.
 pub async fn refresh(
     config: &Config,
     repo: &str,
+    repo_id: i64,
     deploy: &Deploy,
     stored: &Instances,
-    recent: &mut HashMap<String, Instance>,
+    recent: &mut HashMap<(i64, String), Instance>,
 ) -> Instances {
     let client = reqwest_client();
     let mut ask = Asker {
         client: &client,
         config,
         repo,
+        repo_id,
         db: deploy.db.as_deref(),
         recent,
     };
@@ -100,9 +114,11 @@ struct Asker<'a> {
     client: &'a reqwest::Client,
     config: &'a Config,
     repo: &'a str,
+    repo_id: i64,
     db: Option<&'a str>,
-    /// Answers newer than `REUSE_FOR` by URL (`doodba_project::recent_instances`, plus this job's).
-    recent: &'a mut HashMap<String, Instance>,
+    /// Answers newer than `REUSE_FOR` by repository and URL (`doodba_project::recent_instances`,
+    /// plus this job's).
+    recent: &'a mut HashMap<(i64, String), Instance>,
 }
 
 impl Asker<'_> {
@@ -113,7 +129,8 @@ impl Asker<'_> {
         old: &Option<Instance>,
     ) -> Option<Instance> {
         let url = url.clone().filter(|_| on)?;
-        if let Some(fresh) = self.recent.get(&url) {
+        let key = (self.repo_id, url.clone());
+        if let Some(fresh) = self.recent.get(&key) {
             log::info!(
                 "'{}': {url} answered at {:?}, not asked again",
                 self.repo,
@@ -124,7 +141,7 @@ impl Asker<'_> {
         Some(
             match query(self.client, self.config, self.repo, self.db, &url).await {
                 Ok(instance) => {
-                    self.recent.insert(url, instance.clone());
+                    self.recent.insert(key, instance.clone());
                     instance
                 }
                 Err(err) => {
@@ -322,7 +339,7 @@ mod tests {
             server_version: Some("18.0".into()),
             ..Default::default()
         };
-        let mut recent = HashMap::from([(url.clone(), fresh.clone())]);
+        let mut recent = HashMap::from([((7, url.clone()), fresh.clone())]);
         let deploy = Deploy {
             prod: true,
             prod_url: Some(url),
@@ -332,7 +349,8 @@ mod tests {
         // Demo is off: not asked. Prod would fail (no such host): it isn't asked either.
         let got = refresh(
             &config(),
-            "client-a",
+            "acme/client-a",
+            7,
             &deploy,
             &Instances::default(),
             &mut recent,
@@ -354,13 +372,16 @@ mod tests {
         assert!(Config::parse("scan")
             .unwrap_err()
             .contains("collector's own"));
-        let password = "vault:secret/data/{repo}#odoo_password";
+        // One password for every project: refused.
+        std::env::set_var("OGHCOLLECTOR_DOODBA_SCAN_PASSWORD", "ODOO_PASSWORD");
+        assert!(Config::parse("scan").unwrap_err().contains("{repo}"));
+        let password = "vault:secret/data/{org}/{repo}#odoo_password";
         std::env::set_var("OGHCOLLECTOR_DOODBA_SCAN_PASSWORD", password);
         let c = Config::parse("scan").unwrap().unwrap();
         assert_eq!(c.login, "ogh");
         assert_eq!(
-            fill(&c.password, "client-a"),
-            "vault:secret/data/client-a#odoo_password"
+            fill(&c.password, "acme/sub/client-a"),
+            "vault:secret/data/acme/sub/client-a#odoo_password"
         );
     }
 

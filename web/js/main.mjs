@@ -7,4 +7,14 @@ import '@app/utils/build-id';
 import '@app/components/shell';
 import '@scss/main.scss';
 
+// `<a data-click="id">` clicks element `id` (e.g. a tab button): no inline
+// `onclick`, which the Content-Security-Policy refuses.
+document.addEventListener('click', ev => {
+  const link = ev.target.closest?.('[data-click]');
+  if (link) {
+    ev.preventDefault();
+    document.getElementById(link.dataset.click)?.click();
+  }
+});
+
 window.bootstrap = bootstrap;

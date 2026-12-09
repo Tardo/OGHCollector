@@ -717,6 +717,34 @@ fn project_fixture(name: &str) -> (Fixture, std::path::PathBuf) {
         &f.dir,
         &["clone", "-q", "--branch", "18.0", "origin.git", "repo"],
     );
+    // The hook repo upstream (`update_linters` checks its tag exists): a local one.
+    let hooks = f.dir.join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    git(&hooks, &["init", "-q"]);
+    git(
+        &hooks,
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "hooks",
+        ],
+    );
+    git(&hooks, &["tag", "v1.2.0"]);
+    let rewrite = format!("url.{}.insteadOf", hooks.display());
+    git(
+        &f.repo,
+        &[
+            "config",
+            &rewrite,
+            "https://github.com/OCA/pre-commit-hooks",
+        ],
+    );
     let origin = f.dir.join("origin.git");
     (f, origin)
 }
@@ -787,16 +815,25 @@ async fn project_fixes_are_one_commit_each_in_one_mr_that_merges_when_green() {
     let pool = f.db();
     let conn = &mut pool.get().unwrap();
     let forge = Forge::with(true, &base, Some("write".to_string()));
-    let wf = parse(
+    // The pre_commit node runs only in bwrap: a runner without user namespaces (CI in a
+    // container) checks the other steps.
+    let sandbox = cmd!("bwrap", "--unshare-all", "--ro-bind", "/", "/", "true")
+        .stderr_null()
+        .run()
+        .is_ok();
+    let hooks = match sandbox {
+        true => "hooks}\n  - {id: hooks, type: pre_commit, title: 'style: pre-commit', next: pr}",
+        false => "pr}",
+    };
+    let wf = parse(&format!(
         "on: project
 nodes:
-  - {id: drop, type: drop_missing_addons, next: lints}
-  - {id: lints, type: update_linters, next: hooks}
-  - {id: hooks, type: pre_commit, title: 'style: pre-commit', next: pr}
-  - {id: pr, type: project_pr, title: 'Routine fixes', auto_merge: true,
-     body: \"{% for c in changes %}- {{ c.message }} {% endfor %}\"}
+  - {{id: drop, type: drop_missing_addons, next: lints}}
+  - {{id: lints, type: update_linters, next: {hooks}
+  - {{id: pr, type: project_pr, title: 'Routine fixes', auto_merge: true,
+     body: \"{{% for c in changes %}}- {{{{ c.message }}}} {{% endfor %}}\"}}
 ",
-    );
+    ));
     let branches = || git(&origin, &["branch", "--list", "ogh/*"]);
     // A stand-in pre-commit: pass 1 fixes a file and exits 1, pass 2 is clean.
     let bin = f.dir.join("bin");
@@ -831,19 +868,23 @@ nodes:
     let branch = branches().trim().to_string();
     assert!(branch.starts_with("ogh/w/18.0-"), "{branch}");
     let log = git(&origin, &["log", "--format=%s", &format!("18.0..{branch}")]);
-    assert_eq!(
-        log.lines().collect::<Vec<_>>(),
-        [
-            "style: pre-commit",
-            "chore(pre-commit): update hooks to the fleet's newest",
-            "fix(doodba): drop addons that no longer exist"
-        ]
-    );
+    let mut expected = vec![
+        "chore(pre-commit): update hooks to the fleet's newest",
+        "fix(doodba): drop addons that no longer exist",
+    ];
+    if sandbox {
+        expected.insert(0, "style: pre-commit");
+    }
+    assert_eq!(log.lines().collect::<Vec<_>>(), expected);
     let addons = git(
         &origin,
         &["show", &format!("{branch}:odoo/custom/src/addons.yaml")],
     );
-    assert_eq!(addons, "# addons\nserver-tools:\n  - auditlog\n# fixed");
+    let fixed = if sandbox { "\n# fixed" } else { "" };
+    assert_eq!(
+        addons,
+        format!("# addons\nserver-tools:\n  - auditlog{fixed}")
+    );
     assert!(git(
         &origin,
         &["show", &format!("{branch}:.pre-commit-config.yaml")]
@@ -865,7 +906,12 @@ nodes:
     let merges: Vec<&Value> = sent.iter().filter(|c| c.0 == "PUT").map(|c| &c.2).collect();
     assert_eq!(merges.len(), 1);
     assert_eq!(merges[0]["merge_when_pipeline_succeeds"], true);
-    assert_eq!(std::fs::read_dir(f.dir.join("work")).unwrap().count(), 0);
+    // The worktree is gone; only the (per-project) hook cache stays.
+    let left: Vec<_> = std::fs::read_dir(f.dir.join("work"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left.len(), usize::from(sandbox), "{left:?}");
 
     // Nothing to fix: no commit, nothing sent.
     let before = events(conn, "workflow").len();

@@ -20,4 +20,8 @@ semantic_search_enabled: false
 
 # Login through oauth2-proxy: see docs/auth.md.
 # auth_enabled: true
-# trusted_proxies: [172.18.0.0/16]
+# trusted_proxies: [172.18.0.10/32]   # Traefik's own fixed address only (docs/auth.md)
+# Fixed /v1 keys for CI/CD bots (auth only). Only the hash goes here:
+#   key=$(openssl rand -hex 32); printf %s "$key" | sha256sum
+# api_keys:
+#   - {name: gitlab-ci, sha256: <64 hex chars>, groups: [acme/staff]}

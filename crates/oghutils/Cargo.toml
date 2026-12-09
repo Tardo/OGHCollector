@@ -11,3 +11,15 @@ serde.workspace = true
 hmac.workspace = true
 sha2.workspace = true
 base64.workspace = true
+reqwest = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+
+[features]
+# `gitlab::Members` (API-key revocation through GitLab group membership): server and mcp.
+gitlab = ["dep:reqwest", "dep:serde_json", "dep:log"]
+
+[dev-dependencies]
+tokio.workspace = true
+axum.workspace = true
+serde_json.workspace = true

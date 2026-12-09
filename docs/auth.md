@@ -59,7 +59,7 @@ as headers, and `oghserver` trusts them only when the request comes from `truste
 
    ```yaml
    auth_enabled: true
-   trusted_proxies: ["172.18.0.0/16"]   # oauth2-proxy / Traefik address or Docker subnet
+   trusted_proxies: ["172.18.0.10/32"]  # Traefik's own address, nothing wider
    default_workspace: default           # what a user with no mapped group sees
    auth_groups:                         # OIDC group (lowercase) -> workspaces
      staff: [mycompany, oca]
@@ -70,6 +70,14 @@ as headers, and `oghserver` trusts them only when the request comes from `truste
    `default_workspace`, which lists the repositories without workspaces plus those of every
    workspace the user may use (a user with no mapped group: only the former), and pages are sent
    `Cache-Control: private`. Identity headers from any other peer are dropped.
+
+   Any peer in `trusted_proxies` can claim to be any user (and get that user's MCP key), so
+   trust only the reverse proxy: give Traefik a fixed address on the network it shares with
+   `server` (`ipv4_address`) and list that one `/32`. Never a whole Docker subnet: every other
+   container on it, and every connection Docker's userland proxy relays from a published port
+   (they arrive from the bridge gateway), would be trusted. With auth, don't publish the
+   server's port (`ports:`): only Traefik must reach it. The server warns at startup about a
+   `trusted_proxies` entry wider than one address.
 
 2. **oauth2-proxy** (example for GitLab as OIDC provider)
 
@@ -107,6 +115,37 @@ as headers, and `oghserver` trusts them only when the request comes from `truste
    (cached `OGHCOLLECTOR_MCP_GITLAB_CACHE` seconds, default 300) it checks that the user is still an
    active member of that group, so removing someone from the group revokes their key. Changing
    the secret revokes all keys.
+
+5. **REST keys** (optional, with step 4). The server's `/v1` accepts the same key, so scripts need
+   no browser login. Give `server` the same `OGHCOLLECTOR_MCP_GITLAB_*` settings as `mcp`. A key
+   gets the workspaces of the `auth_groups` entries its holder belongs to: GitLab is asked once per
+   entry (each `auth_groups` key is a group's full path), cached like the membership check. In
+   Traefik, send keyed `/v1` calls past `forwardAuth` with a router of higher priority:
+
+   ```yaml
+   traefik.http.routers.ogh-api.rule: Host(`ogh.example`) && PathPrefix(`/v1/`) && HeaderRegexp(`Authorization`, `^Bearer `)
+   traefik.http.routers.ogh-api.priority: "100"
+   traefik.http.routers.ogh-api.service: ogh
+   ```
+
+   On any request with a Bearer header the server drops the identity headers it came with; on
+   `/v1` it sets them from the key, or answers 401: a client can't name itself or its groups.
+
+6. **Bot keys** (optional, CI/CD). Fixed `/v1` keys in `server.yaml`, no GitLab user behind them
+   and no MCP key secret needed (the Traefik router of step 5 is). Only each key's SHA-256 is
+   stored; the bot is user `bot:<name>` with the workspaces of `groups` (`auth_groups` keys):
+
+   ```sh
+   key=$(openssl rand -hex 32)          # give this to the bot (a CI secret variable)
+   printf %s "$key" | sha256sum         # this goes to server.yaml
+   ```
+
+   ```yaml
+   api_keys:
+     - {name: gitlab-ci, sha256: 5e88…, groups: [acme/staff]}
+   ```
+
+   Revoke one by removing its entry and restarting the server. A malformed entry stops startup.
 
 > Authentication gates entry and filters listings; it is not per-workspace authorization. Any
 > logged-in user can open any module page, and MCP is not filtered by workspace.

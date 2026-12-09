@@ -1,5 +1,8 @@
 # syntax=docker/dockerfile:1
 
+# Node 22 + npm + corepack, from the official image (no `curl | bash` installer)
+FROM node:22-trixie-slim AS node
+
 # =============================================================================
 # Build stage
 # =============================================================================
@@ -10,8 +13,6 @@ WORKDIR /app
 # Build deps only (not shipped to final)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    curl \
-    gnupg \
     g++ \
     pkg-config \
     libssl-dev \
@@ -24,9 +25,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV PYO3_PYTHON=python3
 
 # Node 22 + pnpm (aligned with package.json: pnpm@11.10.0)
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
-    && rm -rf /var/lib/apt/lists/* \
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack \
     && corepack enable \
     && corepack prepare pnpm@11.10.0 --activate
 
@@ -92,6 +93,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl3 \
     libsqlite3-0 \
     pre-commit \
+    bubblewrap \
     && rm -rf /var/lib/apt/lists/*
 
 ARG UID=10001

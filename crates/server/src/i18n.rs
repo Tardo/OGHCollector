@@ -88,8 +88,8 @@ fn from_accept(header: &str) -> Option<&'static str> {
 }
 
 pub fn current(req: &HttpRequest) -> &'static str {
-    req.cookie(COOKIE)
-        .and_then(|c| supported(c.value()))
+    crate::utils::cookie(req, COOKIE)
+        .and_then(|c| supported(&c))
         .or_else(|| {
             let h = req.headers().get("accept-language")?.to_str().ok()?;
             from_accept(h)

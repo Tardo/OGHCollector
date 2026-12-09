@@ -539,10 +539,10 @@ pub fn get_generic_info(
          FROM module as mod \
          INNER JOIN gh_repository as gh_repo ON gh_repo.id = mod.gh_repository_id \
          INNER JOIN gh_organization as gh_org ON gh_org.id = gh_repo.gh_organization_id \
-         WHERE mod.technical_name LIKE ? \
+         WHERE mod.technical_name LIKE ? ESCAPE '\\' \
          GROUP BY mod.technical_name, src",
     )
-    .bind::<diesel::sql_types::Text, _>(format!("%{technical_name}%"))
+    .bind::<diesel::sql_types::Text, _>(crate::utils::like_contains(technical_name))
     .load::<ModuleGenericInfo>(conn)
     .expect("DB error in module::get_generic_info")
 }
@@ -558,10 +558,10 @@ pub fn get_generic_info_by_odoo_version(
          FROM module as mod \
          INNER JOIN gh_repository as gh_repo ON gh_repo.id = mod.gh_repository_id \
          INNER JOIN gh_organization as gh_org ON gh_org.id = gh_repo.gh_organization_id \
-         WHERE mod.technical_name LIKE ? AND mod.version_odoo = ? \
+         WHERE mod.technical_name LIKE ? ESCAPE '\\' AND mod.version_odoo = ? \
          GROUP BY mod.technical_name, src",
     )
-    .bind::<diesel::sql_types::Text, _>(format!("%{technical_name}%"))
+    .bind::<diesel::sql_types::Text, _>(crate::utils::like_contains(technical_name))
     .bind::<diesel::sql_types::Integer, _>(*version_odoo as i32)
     .load::<ModuleGenericInfo>(conn)
     .expect("DB error in module::get_generic_info_by_odoo_version")
@@ -579,10 +579,10 @@ pub fn get_generic_info_by_odoo_version_installable(
          FROM module as mod \
          INNER JOIN gh_repository as gh_repo ON gh_repo.id = mod.gh_repository_id \
          INNER JOIN gh_organization as gh_org ON gh_org.id = gh_repo.gh_organization_id \
-         WHERE mod.technical_name LIKE ? AND mod.version_odoo = ? AND mod.installable = ? \
+         WHERE mod.technical_name LIKE ? ESCAPE '\\' AND mod.version_odoo = ? AND mod.installable = ? \
          GROUP BY mod.technical_name, src",
     )
-    .bind::<diesel::sql_types::Text, _>(format!("%{technical_name}%"))
+    .bind::<diesel::sql_types::Text, _>(crate::utils::like_contains(technical_name))
     .bind::<diesel::sql_types::Integer, _>(*version_odoo as i32)
     .bind::<diesel::sql_types::Bool, _>(*installable)
     .load::<ModuleGenericInfo>(conn)
@@ -600,10 +600,10 @@ pub fn get_generic_info_by_installable(
          FROM module as mod \
          INNER JOIN gh_repository as gh_repo ON gh_repo.id = mod.gh_repository_id \
          INNER JOIN gh_organization as gh_org ON gh_org.id = gh_repo.gh_organization_id \
-         WHERE mod.technical_name LIKE ? AND mod.installable = ? \
+         WHERE mod.technical_name LIKE ? ESCAPE '\\' AND mod.installable = ? \
          GROUP BY mod.technical_name, src",
     )
-    .bind::<diesel::sql_types::Text, _>(format!("%{technical_name}%"))
+    .bind::<diesel::sql_types::Text, _>(crate::utils::like_contains(technical_name))
     .bind::<diesel::sql_types::Bool, _>(*installable)
     .load::<ModuleGenericInfo>(conn)
     .expect("DB error in module::get_generic_info_by_installable")
@@ -624,7 +624,7 @@ pub fn search_by_criteria(
     depends_on: Option<&str>,
     limit: i64,
 ) -> Vec<ModuleCriteriaInfo> {
-    let search_pattern = search_term.map(|s| format!("%{s}%"));
+    let search_pattern = search_term.map(crate::utils::like_contains);
     diesel::sql_query(
         "SELECT mod.technical_name, mod.name, mod.category, mod.installable, mod.application, \
          gh_org.name as organization, gh_repo.name as repository \
@@ -632,7 +632,7 @@ pub fn search_by_criteria(
          INNER JOIN gh_repository as gh_repo ON gh_repo.id = mod.gh_repository_id \
          INNER JOIN gh_organization as gh_org ON gh_org.id = gh_repo.gh_organization_id \
          WHERE mod.version_odoo = ? \
-           AND (? IS NULL OR mod.technical_name LIKE ? OR mod.name LIKE ? OR mod.description LIKE ?) \
+           AND (? IS NULL OR mod.technical_name LIKE ? ESCAPE '\\' OR mod.name LIKE ? ESCAPE '\\' OR mod.description LIKE ? ESCAPE '\\') \
            AND (? IS NULL OR mod.category = ?) \
            AND (? IS NULL OR mod.id IN ( \
                  SELECT dep_mod.module_id FROM dependency_module as dep_mod \

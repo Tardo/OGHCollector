@@ -503,9 +503,12 @@ pub async fn notify(
 
 /// Asks; the answer's text.
 pub async fn ask(req: &AiRequest<'_>) -> Result<String, String> {
+    // No redirects: reqwest drops only `Authorization` on a cross-host one, the `x-api-key`
+    // and the prompt would follow.
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(req.timeout))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
     let base = req.base_url();

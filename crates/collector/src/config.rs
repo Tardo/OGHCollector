@@ -5,7 +5,9 @@
 //! front — it's meant to be machine-generated too, JSON/TOML work via the `config` crate) into
 //! those CLI arg lists. `pull_requests: migration|full` → 5th job arg (see `pull_requests.rs`);
 //! `workflows: [..]` → 6th (see `workflow.rs`); `actions: [..]` → 7th (see `actions.rs`); `doodba_project_scan: true` → 8th, `scan` or `-`
-//! (see `instance.rs`; its credentials come from the environment, checked here). Run with
+//! (see `instance.rs`; its credentials come from the environment, checked here); `trusted: true` →
+//! 9th, `trusted` or `-` (Odoo < 11.0 manifests `literal_eval` refuses are `eval`ed, see
+//! `analyzer.rs::read_manifest`). Run with
 //! no args (or `--config <file>`, `--check` = validate + print jobs), `main.rs::run_config` runs
 //! each job as its own child processes (`current_exe()`), so a panic/busy lock only skips that job,
 //! and runs the embeddings pass once at the end (`OGHCOLLECTOR_SKIP_EMBEDDINGS` on the children).
@@ -77,7 +79,14 @@ struct CollectorSource {
     /// (see `instance.rs`).
     #[serde(default)]
     doodba_project_scan: bool,
+    /// Whoever can push to its repos may run code in the collector: Odoo < 11.0 manifests
+    /// `literal_eval` refuses are `eval`ed (default: never).
+    #[serde(default)]
+    trusted: bool,
 }
+
+/// The 9th job argument of a `trusted: true` source.
+pub const TRUSTED: &str = "trusted";
 
 /// The 6th/7th job argument when a source runs no workflow / allows no action.
 pub const NO_WORKFLOWS: &str = "-";
@@ -260,6 +269,10 @@ pub fn load_jobs(path: &str) -> Result<Vec<Vec<String>>, String> {
             source_workflows,
             source_actions,
             source_instance,
+            match src.trusted {
+                true => TRUSTED.to_string(),
+                false => NO_WORKFLOWS.to_string(),
+            },
         ]);
     }
     Ok(jobs)
@@ -339,6 +352,7 @@ pub struct OGHCollectorConfig {
     workflows: Vec<String>,
     actions: Vec<String>,
     instance: Option<instance::Config>,
+    trusted: bool,
 }
 
 impl OGHCollectorConfig {
@@ -428,6 +442,13 @@ impl OGHCollectorConfig {
             .map(|arg| instance::Config::parse(arg).unwrap_or_else(|e| panic!("{e}")))
             .unwrap_or_default();
 
+        // No 9th argument: untrusted, no manifest is ever `eval`ed.
+        let trusted = match args.get(9).map(String::as_str) {
+            None | Some(NO_WORKFLOWS) => false,
+            Some(TRUSTED) => true,
+            Some(bad) => panic!("Invalid trust '{bad}' ({TRUSTED} or {NO_WORKFLOWS})"),
+        };
+
         OGHCollectorConfig {
             src: src.to_string(),
             token,
@@ -443,6 +464,7 @@ impl OGHCollectorConfig {
             workflows,
             actions,
             instance,
+            trusted,
         }
     }
 
@@ -506,6 +528,10 @@ impl OGHCollectorConfig {
         self.instance.as_ref()
     }
 
+    pub fn get_trusted(&self) -> bool {
+        self.trusted
+    }
+
     /// Every PR/MR analyzed (`full`), not only migration branches tracked.
     pub fn get_full_pull_requests(&self) -> bool {
         self.full_pull_requests
@@ -546,6 +572,7 @@ mod tests {
                 "all".to_string(),
                 "migration".to_string(),
                 "default".to_string(),
+                "-".to_string(),
                 "-".to_string(),
                 "-".to_string(),
             ]
@@ -634,6 +661,8 @@ mod tests {
         }
         let broken = "workflows:\n  w: {on: module, nodes: [{id: a, type: nope}]}\nsources: []\n";
         assert!(load(broken).unwrap_err().contains("unknown type"));
+        let jobs = load("sources:\n- {source: A, versions: [18.0], trusted: true}\n");
+        assert_eq!(jobs.unwrap()[0][8], "trusted");
         let jobs = load("sources:\n- {source: A, versions: [18.0], pull_requests: full}\n");
         assert_eq!(jobs.unwrap()[0][4], "full");
         assert!(load("sources:\n- {source: A, versions: [18.0], pull_requests: deep}\n").is_err());

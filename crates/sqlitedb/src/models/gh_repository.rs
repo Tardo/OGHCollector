@@ -87,11 +87,11 @@ pub fn search_by_name(conn: &mut SqliteConnection, name_substr: &str) -> Vec<Rep
          FROM gh_repository as gh_repo \
          INNER JOIN gh_organization as gh_org ON gh_org.id = gh_repo.gh_organization_id \
          INNER JOIN module as mod ON mod.gh_repository_id = gh_repo.id \
-         WHERE gh_repo.name LIKE ? \
+         WHERE gh_repo.name LIKE ? ESCAPE '\\' \
          GROUP BY gh_repo.id, mod.version_odoo \
          ORDER BY gh_org.name, gh_repo.name",
     )
-    .bind::<diesel::sql_types::Text, _>(format!("%{name_substr}%"))
+    .bind::<diesel::sql_types::Text, _>(crate::utils::like_contains(name_substr))
     .load::<RepositoryInfo>(conn)
     .expect("DB error in gh_repository::search_by_name")
 }

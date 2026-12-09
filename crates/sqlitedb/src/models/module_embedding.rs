@@ -143,18 +143,18 @@ pub fn lexical_scores(
     let mut weight_by_module: HashMap<i64, f32> = HashMap::new();
     let mut total_weight = 0.0f32;
     for token in &tokens {
-        let pattern = format!("%{token}%");
+        let pattern = crate::utils::like_contains(token);
         let rows: Vec<IdRow> = match version_odoo {
             Some(v) => diesel::sql_query(
                 "SELECT id FROM module \
-                 WHERE version_odoo = ? AND (technical_name LIKE ? OR name LIKE ?)",
+                 WHERE version_odoo = ? AND (technical_name LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\')",
             )
             .bind::<diesel::sql_types::Integer, _>(*v as i32)
             .bind::<diesel::sql_types::Text, _>(&pattern)
             .bind::<diesel::sql_types::Text, _>(&pattern)
             .load(conn),
             None => diesel::sql_query(
-                "SELECT id FROM module WHERE technical_name LIKE ? OR name LIKE ?",
+                "SELECT id FROM module WHERE technical_name LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'",
             )
             .bind::<diesel::sql_types::Text, _>(&pattern)
             .bind::<diesel::sql_types::Text, _>(&pattern)

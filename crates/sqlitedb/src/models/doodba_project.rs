@@ -224,12 +224,25 @@ pub fn rev_key(rev: &str) -> Vec<u64> {
         .collect()
 }
 
+/// A tag or commit hash, nothing else: any project's `.pre-commit-config.yaml`
+/// feeds `newest_revs`, whose answer `update_linters` writes into the other
+/// projects' files, so a ref (`refs/pull/1/head`) or a value with quotes or a
+/// newline (YAML injected into every project) must never be a candidate.
+pub fn is_plain_rev(rev: &str) -> bool {
+    rev.len() <= 100
+        && rev.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && rev
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+}
+
 /// The newest rev of each hook the fleet runs, per Odoo version; among
-/// revs that don't order (commit hashes), the most used one.
+/// revs that don't order (commit hashes), the most used one. Only plain revs
+/// (`is_plain_rev`) take part.
 pub fn newest_revs(rows: &[Row]) -> HashMap<(String, i32), String> {
     let mut counts: HashMap<(String, i32, String), usize> = HashMap::new();
     for row in rows {
-        for lint in row.linters() {
+        for lint in row.linters().into_iter().filter(|l| is_plain_rev(&l.rev)) {
             *counts
                 .entry((lint.repo, row.project.version_odoo, lint.rev))
                 .or_default() += 1;
@@ -247,26 +260,27 @@ pub fn newest_revs(rows: &[Row]) -> HashMap<(String, i32), String> {
 }
 
 /// Every project the connection sees, by organization, repository, version.
-/// The successful instance answers of every project checked within `max_age`, by URL: what a job
-/// reuses instead of asking the same instance again (branches of a project share it, a push
-/// shortly after a scheduled run).
+/// The successful instance answers of every project checked within `max_age`, by repository and
+/// URL: what a job reuses instead of asking the same instance again (branches of a project share
+/// it, a push shortly after a scheduled run). Never across repositories: a project naming
+/// another's URL must not get that one's answer without its password.
 pub fn recent_instances(
     conn: &mut SqliteConnection,
     max_age: chrono::Duration,
-) -> HashMap<String, Instance> {
+) -> HashMap<(i64, String), Instance> {
     let since = crate::utils::date::to_sqlite_datetime(chrono::Utc::now() - max_age);
-    let all: Vec<String> = doodba_project::table
-        .select(doodba_project::instances)
+    let all: Vec<(i64, String)> = doodba_project::table
+        .select((doodba_project::gh_repository_id, doodba_project::instances))
         .load(conn)
         .expect("DB error in doodba_project::recent_instances");
-    all.iter()
-        .filter_map(|json| serde_json::from_str::<Instances>(json).ok())
-        .flat_map(|i| [i.prod, i.demo])
+    all.into_iter()
+        .filter_map(|(id, json)| Some((id, serde_json::from_str::<Instances>(&json).ok()?)))
+        .flat_map(|(id, i)| [i.prod, i.demo].map(|i| i.map(|i| (id, i))))
         .flatten()
-        .filter(|i| {
+        .filter(|(_, i)| {
             i.error.is_none() && i.checked_at.as_deref().is_some_and(|c| c >= since.as_str())
         })
-        .map(|i| (i.url.clone(), i))
+        .map(|(id, i)| ((id, i.url.clone()), i))
         .collect()
 }
 
@@ -711,6 +725,16 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    #[test]
+    fn only_plain_revs_are_candidates() {
+        for ok in ["v8.0.20", "24.1.0", "3a1b2c3d4e5f", "v1.0+odoo"] {
+            assert!(is_plain_rev(ok), "{ok}");
+        }
+        for bad in ["refs/pull/1/head", "v9\"\n  - repo: local", "-x", "", "v 1"] {
+            assert!(!is_plain_rev(bad), "{bad}");
+        }
     }
 
     #[test]

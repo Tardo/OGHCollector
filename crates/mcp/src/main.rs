@@ -47,16 +47,19 @@ fn resolve_bind_addr() -> String {
 /// rmcp rejects requests whose `Host` header doesn't match this list (DNS-rebinding
 /// protection) - the built-in default only allows loopback hosts, so a real deployment
 /// reachable by hostname/IP other than localhost must override it.
+/// An empty list (`""`, `","`) would make rmcp accept any `Host`: treated as unset.
 fn resolve_allowed_hosts() -> Vec<String> {
-    match std::env::var("OGHCOLLECTOR_MCP_ALLOWED_HOSTS") {
-        Ok(raw) => raw
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
-        Err(_) => {
+    let hosts: Vec<String> = std::env::var("OGHCOLLECTOR_MCP_ALLOWED_HOSTS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    match hosts.is_empty() {
+        false => hosts,
+        true => {
             log::warn!(
-                "OGHCOLLECTOR_MCP_ALLOWED_HOSTS not set - only accepting Host: \
+                "OGHCOLLECTOR_MCP_ALLOWED_HOSTS not set (or empty) - only accepting Host: \
                  localhost/127.0.0.1/::1. Set it to a comma-separated list of your public \
                  hostname(s) for remote clients to connect."
             );

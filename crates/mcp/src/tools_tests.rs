@@ -182,6 +182,10 @@ async fn tools_answer_from_the_db() {
     let (_db, mcp) = mcp("mcp-answers");
     let sale_demo = || json!({"technical_name": "sale_demo", "odoo_version": "18.0"});
 
+    assert!(mcp
+        .search_modules(params(json!({"name": " d "})))
+        .await
+        .is_err());
     let found = json_of(mcp.search_modules(params(json!({"name": "demo"}))).await);
     assert_eq!(
         found,

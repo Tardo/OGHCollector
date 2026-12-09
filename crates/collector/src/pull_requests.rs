@@ -408,7 +408,7 @@ fn manifest_at(clone: &str, rev: &str, dir: &str) -> Option<&'static str> {
 /// `dir` at `sha`, extracted under `dest`.
 fn extract(clone: &str, sha: &str, dir: &str, dest: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(dest).map_err(|err| err.to_string())?;
-    cmd!("git", "-c", "safe.directory=*", "archive", sha, dir)
+    cmd!("git", "-c", "safe.directory=*", "archive", sha, "--", dir)
         .dir(clone)
         .pipe(cmd!("tar", "-x", "-C", dest))
         .run()

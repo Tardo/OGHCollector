@@ -900,6 +900,7 @@ mod template_tests {
         let mut env = Environment::new();
         env.add_filter("t", crate::i18n::t);
         env.add_filter("markdown", crate::utils::markdown);
+        env.add_filter("safe_url", crate::utils::safe_url);
         env.add_filter("repo_files", |git: String| oghutils::git::files_url(&git));
         env.add_template(
             "module",
@@ -1028,6 +1029,7 @@ mod template_tests {
         let mut env = Environment::new();
         env.add_filter("t", crate::i18n::t);
         env.add_filter("markdown", crate::utils::markdown);
+        env.add_filter("safe_url", crate::utils::safe_url);
         env.add_filter("repo_files", |git: String| oghutils::git::files_url(&git));
         env.add_template(
             "module",

@@ -75,7 +75,7 @@
                 Claude Desktop and claude.ai connect to custom connectors from Anthropic's cloud, not from your own
                 machine: the URL must be reachable over the public internet. A <code>localhost</code> URL won't work
                 here &mdash; for local development use the
-                <a href="#mcp-pills-other" onclick="document.getElementById('mcp-pills-other-tab').click(); return false;">local bridge</a>
+                <a href="#mcp-pills-other" data-click="mcp-pills-other-tab">local bridge</a>
                 instead.
             </p>
             <ol class="mcp-steps">
@@ -172,6 +172,13 @@
             <pre><code>claude mcp add --transport http oghcollector {{ MCP_URL }} \
   --header "Authorization: Bearer {{ MCP_KEY }}"</code></pre>
         </div>
+        {% if API_KEYS %}
+        <p class="mcp-step">The same key opens the REST API (<code>/v1</code>), with the workspaces of your GitLab groups:</p>
+        <div class="code-panel">
+            <div class="code-panel-bar"><span>Terminal</span><button type="button" class="code-copy" data-copy>Copy</button></div>
+            <pre><code>curl -H "Authorization: Bearer {{ MCP_KEY }}" {{ REQ_BASE_URL }}/v1/module/sale</code></pre>
+        </div>
+        {% endif %}
     </div>
 </div>
 {% endif %}

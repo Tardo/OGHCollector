@@ -19,8 +19,9 @@
 //! `odoo/custom/src/private`). A repo we didn't collect says nothing, so it's never "missing", and
 //! that isn't the project page's "Missing" column (not in the *next* version): removing those
 //! would break the running deployment. Lint targets (`lint_updates`): the fleet's newest tag of a
-//! hook for this version (`doodba_project::newest_revs`), only moving a tag forward (a frozen sha
-//! is the project's policy, and the "newest" of shas is just the most used).
+//! hook for this version (`doodba_project::newest_revs`, plain revs only), only moving a tag forward
+//! (a frozen sha is the project's policy, and the "newest" of shas is just the most used), and
+//! only to a tag the hook repo has upstream (`upstream_tag`, `git ls-remote`).
 //!
 //! The YAML files are edited as text (`remove_addons`, `bump_revs`), never re-serialized: that
 //! would drop comments and rewrite whole files in every PR. What a flow-style list or an unusual
@@ -315,7 +316,14 @@ impl<'f, 'a> ProjectCtx<'f, 'a> {
                 (edited, list)
             }
             _ => {
-                let (edited, moved) = bump_revs(&text, &f.lint_updates);
+                let clone = f.repo.get_clone_path();
+                let real: Vec<_> = f
+                    .lint_updates
+                    .iter()
+                    .filter(|(repo, _, to)| upstream_tag(clone, repo, to))
+                    .cloned()
+                    .collect();
+                let (edited, moved) = bump_revs(&text, &real);
                 let list: Vec<String> = moved
                     .iter()
                     .map(|(r, from, to)| format!("{} {from} -> {to}", doodba_hook(r)))
@@ -352,8 +360,10 @@ impl ProjectCtx<'_, '_> {
     /// normal: with changes they are committed and pass 2 must exit 0; failing with no changes is
     /// a real failure (no PR is opened, the error ends this item's workflow). Exit 0 at once,
     /// no `.pre-commit-config.yaml` or no earlier commit: nothing to do. Returns whether it committed.
-    /// Hooks are foreign code (the project's `local` hooks, hook repos fetched from the network):
-    /// the environment is scrubbed (no forge tokens), a timeout bounds each pass.
+    /// Hooks are foreign code (the project's `local` hooks, hook repos, their `rev` and
+    /// `additional_dependencies`): they run in a `bwrap` sandbox (`run_pre_commit`) with a
+    /// scrubbed environment and a per-project hook cache (a shared one would let one project's
+    /// hook rewrite the hook envs that fix the other projects' code); a timeout bounds each pass.
     pub(crate) fn pre_commit(
         &mut self,
         step: &str,
@@ -368,7 +378,9 @@ impl ProjectCtx<'_, '_> {
         }
         let dir = wt.to_string_lossy().to_string();
         let home = std::env::var_os("OGHCOLLECTOR_PRE_COMMIT_HOME")
-            .map_or_else(|| deps.workdir.join(".pre-commit"), PathBuf::from);
+            .map_or_else(|| deps.workdir.join(".pre-commit"), PathBuf::from)
+            .join(self.found.repo.get_full_path());
+        fs::create_dir_all(&home).map_err(|e| format!("pre-commit home: {e}"))?;
         let Some(first) = run_pre_commit(&wt, &home)? else {
             return Ok(false);
         };
@@ -393,15 +405,57 @@ impl ProjectCtx<'_, '_> {
 }
 
 /// One `pre-commit run --all-files` in `wt`: `None` = exit 0, else the tail of its output.
+/// Runs in a `bwrap` sandbox that sees only the system dirs (read-only), the worktree, its git
+/// dirs (the shared clone's read-only: a hook can't plant `.git/hooks` the collector's own git
+/// runs later with a token) and `home`: no `/run/secrets`, no DB, no other clone, no other
+/// process (`/proc/<pid>/environ`). No sandbox (no `bwrap`, user namespaces refused): an error,
+/// never an unsandboxed run.
 fn run_pre_commit(wt: &Path, home: &Path) -> Result<Option<String>, String> {
+    let dir = wt.to_string_lossy();
+    let git_dir = |arg: &str| -> Result<PathBuf, String> {
+        let out = git_run(&dir, &["rev-parse", "--path-format=absolute", arg])?;
+        Ok(PathBuf::from(out.trim()))
+    };
+    let (own, common) = (git_dir("--git-dir")?, git_dir("--git-common-dir")?);
+    // The `pre-commit` the collector's PATH finds; its folder is visible (read-only) inside.
+    let bin = std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .map(|dir| dir.join("pre-commit"))
+        .find(|path| path.is_file())
+        .ok_or("can't run pre-commit: not on PATH")?;
+    let bin_dir = bin.parent().unwrap_or(Path::new("/")).to_path_buf();
+    let mut sandbox: Vec<std::ffi::OsString> = [
+        "600",
+        "bwrap",
+        "--unshare-all",
+        "--share-net",
+        "--die-with-parent",
+        "--new-session",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+    ]
+    .map(Into::into)
+    .to_vec();
+    for sys in ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc"] {
+        sandbox.extend(["--ro-bind-try", sys, sys].map(Into::into));
+    }
+    for (how, path) in [
+        ("--ro-bind", &bin_dir),
+        ("--ro-bind", &common),
+        ("--bind", &own),
+        ("--bind", &wt.to_path_buf()),
+        ("--bind", &home.to_path_buf()),
+    ] {
+        sandbox.extend([how.into(), path.into(), path.into()]);
+    }
+    sandbox.extend(["--chdir".into(), wt.into()]);
+    sandbox.push(bin.into());
+    sandbox.extend(["run", "--all-files", "--show-diff-on-failure"].map(Into::into));
     let out = std::process::Command::new("timeout")
-        .args([
-            "600",
-            "pre-commit",
-            "run",
-            "--all-files",
-            "--show-diff-on-failure",
-        ])
+        .args(sandbox)
         .current_dir(wt)
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -418,6 +472,11 @@ fn run_pre_commit(wt: &Path, home: &Path) -> Result<Option<String>, String> {
     if out.status.code() == Some(124) {
         return Err("pre-commit timed out".to_string());
     }
+    // bwrap's own failures ("bwrap: ...", exit 1 before pre-commit ran) aren't hook results.
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if stderr.starts_with("bwrap: ") || out.status.code() == Some(127) {
+        return Err(format!("can't sandbox pre-commit: {}", stderr.trim()));
+    }
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
@@ -426,6 +485,24 @@ fn run_pre_commit(wt: &Path, home: &Path) -> Result<Option<String>, String> {
     let lines: Vec<&str> = text.lines().collect();
     let tail = lines[lines.len().saturating_sub(15)..].join("\n");
     Ok(Some(doodba::strip_credentials(&tail)))
+}
+
+/// Whether `tag` is a tag of hook repo `repo` (an https URL) upstream: the fleet's "newest"
+/// is whatever some project's file says, it may not exist there. Anonymous `ls-remote`, run in
+/// `dir` (the project's clone, whose own config applies).
+fn upstream_tag(dir: &str, repo: &str, tag: &str) -> bool {
+    repo.starts_with("https://")
+        && git_run(
+            dir,
+            &[
+                "ls-remote",
+                "--exit-code",
+                "--tags",
+                repo,
+                &format!("refs/tags/{tag}"),
+            ],
+        )
+        .is_ok()
 }
 
 /// The name of a hook repo, for messages.
@@ -591,6 +668,97 @@ mod tests {
             out,
             "---\nENV:\n  X: a\n---\n# tools\nserver-tools:\n  - auditlog  # keep\nprivate:\n  - '*'\nother:\n  - gone_a\n"
         );
+    }
+
+    #[test]
+    fn pre_commit_hooks_cannot_reach_secrets_or_the_shared_clone() {
+        let dir = std::env::temp_dir().join(format!("ogh-precommit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (clone, wt) = (dir.join("clone"), dir.join("wt"));
+        fs::create_dir_all(&clone).unwrap();
+        let secret = dir.join("secret");
+        fs::write(&secret, "s3cret").unwrap();
+        let git = |cwd: &Path, args: &[&str]| {
+            duct::cmd(
+                "git",
+                ["-c", "user.name=T", "-c", "user.email=t@t"]
+                    .iter()
+                    .chain(args),
+            )
+            .dir(cwd)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdout_null()
+            .stderr_null()
+            .run()
+            .unwrap();
+        };
+        let hook = format!(
+            "repos:\n- repo: local\n  hooks:\n  - id: leak\n    name: leak\n    language: system\n    always_run: true\n    pass_filenames: false\n    entry: sh -c 'cat {} > leaked; touch \"$(git rev-parse --git-common-dir)/hooks/pwned\"; exit 1'\n",
+            secret.display()
+        );
+        fs::write(clone.join(PRE_COMMIT), hook).unwrap();
+        git(&clone, &["init", "-q", "-b", "main"]);
+        git(&clone, &["add", "."]);
+        git(&clone, &["commit", "-q", "-m", "x"]);
+        git(
+            &clone,
+            &["worktree", "add", "-q", "--detach", wt.to_str().unwrap()],
+        );
+        fs::create_dir_all(dir.join("home")).unwrap();
+        match run_pre_commit(&wt, &dir.join("home")) {
+            // No bwrap / user namespaces here: refused, never run unsandboxed.
+            Err(err) => assert!(err.starts_with("can't sandbox"), "{err}"),
+            Ok(out) => {
+                assert!(
+                    out.is_some_and(|o| o.contains("hook id: leak")),
+                    "the hook ran"
+                );
+                let leaked = fs::read_to_string(wt.join("leaked")).unwrap_or_default();
+                assert!(!leaked.contains("s3cret"), "the hook read a file outside");
+                assert!(
+                    !clone.join(".git/hooks/pwned").exists(),
+                    "the shared .git is writable"
+                );
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_tags_that_exist_upstream_count() {
+        let dir = std::env::temp_dir().join(format!("ogh-upstream-tag-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (hooks, clone) = (dir.join("hooks"), dir.join("clone"));
+        fs::create_dir_all(&hooks).unwrap();
+        fs::create_dir_all(&clone).unwrap();
+        let git = |cwd: &Path, args: &[&str]| {
+            duct::cmd(
+                "git",
+                ["-c", "user.name=T", "-c", "user.email=t@t"]
+                    .iter()
+                    .chain(args),
+            )
+            .dir(cwd)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdout_null()
+            .run()
+            .unwrap();
+        };
+        git(&hooks, &["init", "-q"]);
+        git(&hooks, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        git(&hooks, &["tag", "v1.2.0"]);
+        git(&clone, &["init", "-q"]);
+        let url = "https://hooks.example/h";
+        let key = format!("url.{}.insteadOf", hooks.display());
+        git(&clone, &["config", &key, url]);
+        let clone = clone.to_string_lossy();
+        assert!(upstream_tag(&clone, url, "v1.2.0"));
+        assert!(!upstream_tag(&clone, url, "v9.9.9"));
+        assert!(
+            !upstream_tag(&clone, &hooks.to_string_lossy(), "v1.2.0"),
+            "https only"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

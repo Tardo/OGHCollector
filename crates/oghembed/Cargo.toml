@@ -7,5 +7,6 @@ description.workspace = true
 documentation.workspace = true
 
 [dependencies]
-fastembed = "5"
+# Text models only: `image-models` pulls image/rav1e/paste (unmaintained, RUSTSEC-2024-0436).
+fastembed = { version = "5", default-features = false, features = ["ort-download-binaries-native-tls", "hf-hub-native-tls"] }
 log.workspace = true

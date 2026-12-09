@@ -21,11 +21,18 @@ use crate::utils::{get_minijinja_context, normalize_python_dep};
 // 15). An uncapped module list or a non-numeric version is a DoS/robustness
 // lever, so reject both at the trust boundary before any DB work. The cap is
 // `doodba_max_modules` in server.yaml (default 500).
-fn validate_request(mods: &[Text<String>], versions: &[&str]) -> Result<(), AWError> {
+fn validate_request(
+    mods: &[Text<String>],
+    required: &[&str],
+    optional: Option<&str>,
+) -> Result<(), AWError> {
     validate_module_count(mods.len())?;
-    // Empty is allowed (an optional upper-bound version left blank); a
-    // non-empty value must parse, since odoo_version_string_to_u8 unwraps.
-    for v in versions.iter().filter(|v| !v.is_empty()) {
+    // Every version must parse, since odoo_version_string_to_u8 unwraps; only
+    // the optional one (an upper bound) may be left blank.
+    for v in required
+        .iter()
+        .chain(optional.iter().filter(|v| !v.is_empty()))
+    {
         crate::utils::odoo_version(v)?;
     }
     Ok(())
@@ -87,7 +94,7 @@ pub async fn route_doodba_converter_addons(
     pool: web::Data<Pool>,
     form: MultipartForm<ConverterForm>,
 ) -> Result<HttpResponse, AWError> {
-    validate_request(&form.modules, &[form.odoo_version.as_str()])?;
+    validate_request(&form.modules, &[form.odoo_version.as_str()], None)?;
     let result = web::block(move || {
         let mut conn = pool.get().unwrap();
         get_doodba_addons(&mut conn, &form.modules, &form.odoo_version)
@@ -344,7 +351,7 @@ pub async fn route_doodba_dependency_resolver_addons(
     pool: web::Data<Pool>,
     form: MultipartForm<DepResolverForm>,
 ) -> Result<HttpResponse, AWError> {
-    validate_request(&form.modules, &[form.odoo_version.as_str()])?;
+    validate_request(&form.modules, &[form.odoo_version.as_str()], None)?;
     let result = web::block(move || {
         let mut conn = pool.get().unwrap();
         get_doodba_addons_full(&mut conn, &form.modules, &form.odoo_version)
@@ -718,11 +725,11 @@ pub async fn route_doodba_migration_plan_addons(
     pool: web::Data<Pool>,
     form: MultipartForm<MigrationPlanForm>,
 ) -> Result<HttpResponse, AWError> {
-    let mut versions = vec![form.from_version.as_str()];
-    if let Some(to) = &form.to_version {
-        versions.push(to.as_str());
-    }
-    validate_request(&form.modules, &versions)?;
+    validate_request(
+        &form.modules,
+        &[form.from_version.as_str()],
+        form.to_version.as_ref().map(|to| to.as_str()),
+    )?;
     let result = web::block(move || {
         let mut conn = pool.get().unwrap();
         get_migration_plan(
@@ -754,16 +761,17 @@ mod tests {
         let mods =
             |n: usize| -> Vec<Text<String>> { (0..n).map(|_| Text("a".to_string())).collect() };
         let ok = mods(max);
-        assert!(validate_request(&ok, &["17.0"]).is_ok());
-        assert!(validate_request(&ok, &[""]).is_ok()); // blank upper bound is fine
+        assert!(validate_request(&ok, &["17.0"], None).is_ok());
+        assert!(validate_request(&ok, &["17.0"], Some("")).is_ok()); // blank upper bound is fine
+        assert!(validate_request(&ok, &[""], None).is_err()); // a required one isn't
 
-        assert!(validate_request(&mods(max + 1), &["17.0"]).is_err());
+        assert!(validate_request(&mods(max + 1), &["17.0"], None).is_err());
 
-        assert!(validate_request(&ok, &["abc"]).is_err());
-        assert!(validate_request(&ok, &["17.0", "not-a-version"]).is_err());
+        assert!(validate_request(&ok, &["abc"], None).is_err());
+        assert!(validate_request(&ok, &["17.0"], Some("not-a-version")).is_err());
 
         // Whatever passes validation must convert downstream too.
-        assert!(validate_request(&ok, &[" 17.0"]).is_ok());
+        assert!(validate_request(&ok, &[" 17.0"], None).is_ok());
         let mut conn = setup_db();
         let _ = get_doodba_addons(&mut conn, &ok, " 17.0");
         let _ = get_migration_plan(&mut conn, &ok, " 17.0", Some(" 18.0"));

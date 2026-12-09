@@ -24,7 +24,7 @@ use rmcp::{
     handler::server::wrapper::Parameters,
     model::{
         CallToolResult, ContentBlock, Implementation, ProtocolVersion, ServerCapabilities,
-        ServerInfo,
+        ServerConfig,
     },
     schemars, tool, tool_handler, tool_router, ErrorData as McpError, ServerHandler,
 };
@@ -488,6 +488,9 @@ pub struct CommitterActivityEntry {
     pub insertions: i32,
     pub deletions: i32,
 }
+
+/// Rows a name search answers with at most (`list_modules_by_criteria`'s cap too).
+const MAX_SEARCH_RESULTS: usize = 200;
 
 fn build_search_results(rows: Vec<models::module::ModuleGenericInfo>) -> Vec<ModuleSearchResult> {
     rows.into_iter()
@@ -1153,6 +1156,13 @@ impl OghMcp {
         &self,
         Parameters(params): Parameters<SearchModulesParams>,
     ) -> Result<CallToolResult, McpError> {
+        // An empty or one-letter substring matches (nearly) every module: one huge answer.
+        if params.name.trim().chars().count() < 2 {
+            return Err(McpError::invalid_params(
+                "name must have at least 2 characters".to_string(),
+                None,
+            ));
+        }
         let version_odoo = params
             .odoo_version
             .as_deref()
@@ -1185,7 +1195,9 @@ impl OghMcp {
         })
         .await
         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        json_result(&build_search_results(rows))
+        json_result(&build_search_results(
+            rows.into_iter().take(MAX_SEARCH_RESULTS).collect(),
+        ))
     }
 
     #[tool(
@@ -1554,10 +1566,9 @@ impl OghMcp {
         })
         .await
         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        json_result(&build_repository_search_results(
-            rows,
-            params.org.as_deref(),
-        ))
+        let mut found = build_repository_search_results(rows, params.org.as_deref());
+        found.truncate(MAX_SEARCH_RESULTS);
+        json_result(&found)
     }
 
     #[tool(
@@ -1780,8 +1791,8 @@ impl OghMcp {
 
 #[tool_handler]
 impl ServerHandler for OghMcp {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(
                 "oghcollector-mcp",
                 env!("CARGO_PKG_VERSION"),

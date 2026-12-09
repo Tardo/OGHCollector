@@ -181,11 +181,17 @@ class ModuleSearch extends SearchDropdown {
     const item_container = document.createElement('li');
     const item = document.createElement('a');
     item.classList.add('item');
-    item.href = `/module/${module.org_name}/${module.technical_name}`;
+    item.href = `/module/${encodeURIComponent(module.org_name)}/${encodeURIComponent(module.technical_name)}`;
 
+    // Names come from repo folders: text, never markup.
     const el_text = document.createElement('div');
     el_text.classList.add('item-text');
-    el_text.innerHTML = `<div>${module.technical_name}</div><div class="info">${module.org_name.toUpperCase()}: ${module.versions.join(' - ')}</div>`;
+    const el_name = document.createElement('div');
+    el_name.textContent = module.technical_name;
+    const el_info = document.createElement('div');
+    el_info.classList.add('info');
+    el_info.textContent = `${module.org_name.toUpperCase()}: ${module.versions.join(' - ')}`;
+    el_text.append(el_name, el_info);
     const field = this.#el_field.value;
     if (field !== 'technical_name') {
       const snippet = this.#fieldValue(module, field)

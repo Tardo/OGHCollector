@@ -30,6 +30,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # With auth_enabled don't publish it: only the reverse proxy may reach the server (docs/auth.md).
     ports:
       - 8080:8080
 
@@ -67,6 +68,10 @@ services:
       RUST_BACKTRACE: 0
       # Hook cache of the `pre_commit` workflow node, kept across jobs.
       OGHCOLLECTOR_PRE_COMMIT_HOME: /app/data/.pre-commit
+    # The `pre_commit` node runs hooks in a bwrap sandbox, which needs user namespaces
+    # (refused by Docker's default seccomp profile). Only if you use that node:
+    # security_opt:
+    #   - seccomp=unconfined
     # API tokens, read from /run/secrets (see docs/auth.md). Both files must
     # exist: leave the one you don't use empty.
     secrets:

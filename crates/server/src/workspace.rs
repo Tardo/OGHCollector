@@ -153,7 +153,7 @@ fn visible_under_auth(names: Vec<String>, allowed: &[String], default: &str) -> 
 
 /// The visitor's workspace, if the cookie names one that exists.
 pub fn current(req: &HttpRequest) -> Option<String> {
-    let cookie = req.cookie(COOKIE).map(|c| c.value().to_string());
+    let cookie = crate::utils::cookie(req, COOKIE);
     let workspaces = req.app_data::<web::Data<Workspaces>>()?;
     let cookie = cookie.filter(|ws| workspaces.names().contains(ws));
     match allowed(req) {

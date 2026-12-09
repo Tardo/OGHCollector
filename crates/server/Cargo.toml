@@ -8,18 +8,18 @@ documentation.workspace = true
 
 [dependencies]
 sqlitedb = { path = "../sqlitedb" }
-oghutils = { path = "../oghutils" }
+oghutils = { path = "../oghutils", features = ["gitlab"] }
 oghembed = { path = "../oghembed" }
 oghworkflow = { path = "../oghworkflow" }
 oghscan = { path = "../scan" }
 diesel = { workspace = true }
 serde.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 actix-web.workspace = true
 actix-files.workspace = true
 actix-web-lab.workspace = true
 actix-cors.workspace = true
-actix-session.workspace = true
 actix-multipart.workspace = true
 env_logger.workspace = true
 log.workspace = true

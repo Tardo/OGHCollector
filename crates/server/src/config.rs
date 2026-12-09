@@ -6,6 +6,16 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use url::Url;
 
+/// A fixed `/v1` API key (`api_keys` in server.yaml), for bots: only the SHA-256 (hex) of the key
+/// is configured; `groups` are `auth_groups` keys, as if the bot belonged to them.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct FixedApiKey {
+    pub name: String,
+    pub sha256: String,
+    #[serde(default)]
+    pub groups: Vec<String>,
+}
+
 #[derive(Debug)]
 pub struct OGHServerConfig {
     bind_address: String,
@@ -13,7 +23,6 @@ pub struct OGHServerConfig {
     workers: usize,
     template_autoreload: bool,
     allowed_origins: Vec<Url>,
-    cookie_key_bytes: Vec<u8>,
     upload_limit: usize,
     cache_ttl: u64,
     db_pool_max_size: u32,
@@ -36,6 +45,16 @@ pub struct OGHServerConfig {
     auth_groups_header: String,
     auth_groups: HashMap<String, Vec<String>>,
     default_workspace: String,
+    api_keys: Vec<FixedApiKey>,
+}
+
+/// `api_keys`: none when absent; a malformed list stops the server.
+fn api_keys(settings: &Config) -> Vec<FixedApiKey> {
+    match settings.get::<Vec<FixedApiKey>>("api_keys") {
+        Ok(keys) => keys,
+        Err(config::ConfigError::NotFound(_)) => Vec::new(),
+        Err(e) => panic!("api_keys: {e}"),
+    }
 }
 
 impl OGHServerConfig {
@@ -58,8 +77,6 @@ impl OGHServerConfig {
             .iter()
             .map(|x| Url::parse(&x.to_string()).unwrap())
             .collect::<Vec<Url>>();
-        let cookie_key = settings.get_string("cookie_key").unwrap_or_default();
-        let cookie_key_bytes = cookie_key.into_bytes();
         let upload_limit = settings.get_int("upload_limit").unwrap_or(2 * 1024 * 1024) as usize;
         let cache_ttl = settings.get_int("cache_ttl").unwrap_or(3600) as u64;
         let db_pool_max_size = settings.get_int("db_pool_max_size").unwrap_or(15) as u32;
@@ -119,13 +136,13 @@ impl OGHServerConfig {
         let default_workspace = settings
             .get_string("default_workspace")
             .unwrap_or("default".to_string());
+        let api_keys = api_keys(&settings);
         OGHServerConfig {
             bind_address,
             port,
             workers,
             template_autoreload,
             allowed_origins,
-            cookie_key_bytes,
             upload_limit,
             cache_ttl,
             db_pool_max_size,
@@ -148,6 +165,7 @@ impl OGHServerConfig {
             auth_groups_header,
             auth_groups,
             default_workspace,
+            api_keys,
         }
     }
 
@@ -186,10 +204,6 @@ impl OGHServerConfig {
             }
         }
         false
-    }
-
-    pub fn get_cookie_key_bytes(&self) -> &Vec<u8> {
-        &self.cookie_key_bytes
     }
 
     pub fn get_upload_limit(&self) -> &usize {
@@ -264,6 +278,10 @@ impl OGHServerConfig {
         &self.auth_groups
     }
 
+    pub fn get_api_keys(&self) -> &[FixedApiKey] {
+        &self.api_keys
+    }
+
     pub fn get_default_workspace(&self) -> &str {
         &self.default_workspace
     }
@@ -287,4 +305,29 @@ impl OGHServerConfig {
 
 lazy_static! {
     pub static ref SERVER_CONFIG: OGHServerConfig = OGHServerConfig::new();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn api_keys_parse_from_yaml() {
+        let yaml = |text: &str| {
+            Config::builder()
+                .add_source(config::File::from_str(text, config::FileFormat::Yaml))
+                .build()
+                .unwrap()
+        };
+        let keys = api_keys(&yaml(
+            "api_keys:\n  - {name: ci, sha256: ab, groups: [Acme/CI]}\n  - {name: x, sha256: cd}\n",
+        ));
+        assert_eq!(keys.len(), 2);
+        assert_eq!(
+            (keys[0].name.as_str(), keys[0].groups.clone()),
+            ("ci", vec!["Acme/CI".to_string()])
+        );
+        assert!(keys[1].groups.is_empty());
+        assert!(api_keys(&yaml("port: 1\n")).is_empty());
+    }
 }

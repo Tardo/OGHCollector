@@ -20,8 +20,6 @@ mod api_tests;
 use actix_cors::Cors;
 use actix_files as afs;
 use actix_multipart::form::MultipartFormConfig;
-use actix_session::{storage::CookieSessionStore, SessionMiddleware};
-use actix_web::cookie::Key;
 use actix_web::{
     http::{header, StatusCode},
     middleware::{self, DefaultHeaders, ErrorHandlers, Logger},
@@ -32,6 +30,7 @@ use minijinja_autoreload::AutoReloader;
 use std::path::PathBuf;
 
 use config::SERVER_CONFIG;
+use middlewares::api_key::api_key;
 use middlewares::head::head_as_get;
 use middlewares::not_found;
 use middlewares::trusted_proxy::{require_auth, strip_untrusted_forwarded_headers};
@@ -125,13 +124,6 @@ async fn main() -> std::io::Result<()> {
         );
     }
 
-    // Secret Key
-    let cookie_secret_key = if SERVER_CONFIG.get_cookie_key_bytes().len() < 64 {
-        Key::generate()
-    } else {
-        Key::from(SERVER_CONFIG.get_cookie_key_bytes())
-    };
-
     // The closure is invoked every time the environment is outdated to recreate it.
     let tmpl_reloader = AutoReloader::new(move |notifier| {
         let mut env: minijinja::Environment<'static> = minijinja::Environment::new();
@@ -156,6 +148,7 @@ async fn main() -> std::io::Result<()> {
             )
         });
         env.add_filter("markdown", utils::markdown);
+        env.add_filter("safe_url", utils::safe_url);
         env.add_filter("repo_files", |git: String| oghutils::git::files_url(&git));
         env.add_filter("num", utils::num);
         env.add_filter("avatar", utils::avatar);
@@ -194,6 +187,25 @@ async fn main() -> std::io::Result<()> {
             "auth_enabled needs trusted_proxies (the auth proxy's IP/CIDR) and a default_workspace"
         );
         std::process::exit(1);
+    }
+    if let Err(err) = oghutils::mcp_key::secret() {
+        log::error!("{err}");
+        std::process::exit(1);
+    }
+    middlewares::api_key::init();
+    if SERVER_CONFIG.get_auth_enabled() {
+        // Any trusted peer can send any identity: a subnet trusts every container on it and,
+        // with a published port, every connection Docker's userland proxy relays.
+        for net in SERVER_CONFIG
+            .get_trusted_proxies()
+            .iter()
+            .filter(|net| net.prefix_len() < net.max_prefix_len())
+        {
+            log::warn!(
+                "trusted_proxies entry {net} is wider than one address: every peer in it can log \
+                 in as anyone. List only the reverse proxy's own address (docs/auth.md)"
+            );
+        }
     }
     if SERVER_CONFIG.get_trusted_proxies().is_empty() {
         log::info!(
@@ -352,18 +364,26 @@ async fn main() -> std::io::Result<()> {
                         ),
                     ))
                     // Pages differ per `workspace`/`lang` cookie and browser language.
-                    .add(("Vary", "Cookie, Accept-Language")),
+                    .add(("Vary", "Cookie, Accept-Language"))
+                    // Pages show third-party text (module names, READMEs, git authors): no
+                    // inline script runs even if some escaping is missed. Images: data: icons,
+                    // README images on any https host.
+                    .add((
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+                         img-src 'self' data: https:; object-src 'none'; base-uri 'self'; \
+                         form-action 'self'; frame-ancestors 'self'",
+                    ))
+                    .add(("X-Content-Type-Options", "nosniff")),
             )
-            .wrap(SessionMiddleware::new(
-                CookieSessionStore::default(),
-                cookie_secret_key.clone(),
-            ))
             .wrap(cors)
             .wrap(ErrorHandlers::new().handler(StatusCode::NOT_FOUND, not_found::handler_fn))
             .wrap(Logger::new(
                 r#"%{r}a "%r" %s %b "%{Referer}i" "%{User-Agent}i" %T"#,
             ))
             .wrap(middleware::from_fn(require_auth))
+            // After the untrusted identity headers are gone, before they're required.
+            .wrap(middleware::from_fn(api_key))
             .wrap(middleware::from_fn(strip_untrusted_forwarded_headers))
             .wrap(middleware::Compress::default())
     })

@@ -86,13 +86,14 @@ pub(crate) struct Project {
 }
 
 static CREDENTIALS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@").unwrap());
+    // Up to the last `@` before the path: a password may hold an unencoded `@`.
+    LazyLock::new(|| Regex::new(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]+@").unwrap());
 static SCP_URL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\w.-]+@([\w.-]+):/?(.+)$").unwrap());
 /// An http(s) URL with userinfo; `$VAR` placeholders (git-aggregator
 /// `--expand-env`) aren't credentials, nor is the `git@` of ssh/scp URLs.
 static HTTP_CREDENTIALS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\bhttps?://[^/@\s$]+@([^/:\s]+)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)\bhttps?://[^/\s$]+@([^/:@\s]+)").unwrap());
 /// `name[extras]==version`, up to a marker or a comment.
 static PIP_PIN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -726,7 +727,8 @@ pub(crate) async fn collect(
                 Some(config) => {
                     instance::refresh(
                         config,
-                        repo.get_name(),
+                        repo.get_full_path(),
+                        *gh_repo_id,
                         &p.deploy,
                         &stored_instances,
                         &mut recent_instances,
@@ -827,6 +829,18 @@ mod tests {
             git_ref: git_ref.into(),
             state: None,
         }
+    }
+
+    #[test]
+    fn credentials_with_an_at_sign_are_stripped_whole() {
+        assert_eq!(
+            strip_credentials("git https://u:p@ss@host.example/x.git ok"),
+            "git https://host.example/x.git ok"
+        );
+        let caps = HTTP_CREDENTIALS
+            .captures("https://u:p@ss@host.example/x")
+            .unwrap();
+        assert_eq!(&caps[1], "host.example");
     }
 
     #[test]

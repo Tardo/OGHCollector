@@ -136,7 +136,7 @@ source's `workflows:`). Besides `if`, `log`, `ai` and `apprise`, they have:
 | Node | What it does | Fields |
 |---|---|---|
 | `drop_missing_addons` | Removes from `addons.yaml` the addons the collected repos no longer have at this version (`project.missing_addons`), in a commit | `next`, `title` (commit message) |
-| `update_linters` | Moves `.pre-commit-config.yaml` hooks to the newest tag the fleet runs for this version (`project.lint_updates`; only tag → newer tag), in a commit | `next`, `title` |
+| `update_linters` | Moves `.pre-commit-config.yaml` hooks to the newest tag the fleet runs for this version (`project.lint_updates`; only tag → newer tag, a plain tag name that exists in the hook repo upstream, checked with `git ls-remote`), in a commit | `next`, `title` |
 | `pre_commit` | Runs the project's `pre-commit run --all-files` over the tree the steps above left and commits what its hooks fixed; the second pass must be clean, else the item's workflow stops (nothing is opened). Does nothing without earlier commits or a `.pre-commit-config.yaml`. Local, but hooks are foreign code: it only runs when `project_pr` is live | `next`, `title` |
 | `project_pr` | Pushes the commits as `ogh/<workflow>/<version>-<tree>` and opens one PR/MR; nothing if no step changed anything. With `auto_merge: true` it also sets the PR/MR to merge when its pipeline/checks pass (never at once). Outward | `next`, `title`, `body`, `auto_merge` |
 
@@ -154,7 +154,7 @@ real diffstat. `body` sees `changes` (`step`, `message`, `files` of each commit)
 - A PR/MR of the same workflow and version that is still open blocks a new one; the branch name
   carries the resulting tree, so the same fixes find their earlier push. GitLab MRs remove their
   source branch when merged.
-- `pre_commit`: needs the `pre-commit` binary and network (hook repos) in the collector image; scrubbed environment (no forge tokens), 10 min per pass, hook cache in `OGHCOLLECTOR_PRE_COMMIT_HOME` (default: the job's temp dir, so cold each job). A hook that fixes files exits 1: pass 1 failing with changes is normal, with none it is a real failure.
+- `pre_commit`: needs the `pre-commit` and `bwrap` (bubblewrap) binaries and network (hook repos) in the collector image. Hooks run sandboxed: they see the system dirs read-only, the project's worktree, its git dirs (the shared clone's read-only) and the hook cache, nothing else (no `/run/secrets`, DB, other clones or processes), with a scrubbed environment; 10 min per pass. Without a working sandbox the node fails, it never runs hooks unsandboxed: Docker's default seccomp profile refuses the user namespaces bwrap needs, so the `collector` service then needs `security_opt: [seccomp=unconfined]` (or a profile that allows them; rootless Podman works as is). Hook cache in `OGHCOLLECTOR_PRE_COMMIT_HOME`, one per project (default: the job's temp dir, so cold each job). A hook that fixes files exits 1: pass 1 failing with changes is normal, with none it is a real failure.
 - `auto_merge`: GitLab needs a pipeline on the MR (it waits ~30 s for one, then fails and
   retries next run: without one GitLab would merge at once) and uses "merge when pipeline
   succeeds"; GitHub uses GraphQL `enablePullRequestAutoMerge` (merge commit), which needs

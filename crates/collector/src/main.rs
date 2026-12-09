@@ -569,7 +569,7 @@ async fn main() {
         gh_repo_ids.push(gh_repo.id);
     }
 
-    let analyzer = OGHCollectorAnalyzer::new(odoo_ver);
+    let analyzer = OGHCollectorAnalyzer::new(odoo_ver).trusted(config.get_trusted());
     let workdir = job_workdir(std::process::id());
     let forge = actions::Forge::new(
         matches!(config.get_git_type(), GitType::Gitlab),

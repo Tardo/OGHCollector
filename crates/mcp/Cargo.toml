@@ -8,7 +8,7 @@ documentation.workspace = true
 
 [dependencies]
 sqlitedb = { path = "../sqlitedb" }
-oghutils = { path = "../oghutils" }
+oghutils = { path = "../oghutils", features = ["gitlab"] }
 oghembed = { path = "../oghembed" }
 oghscan = { path = "../scan" }
 diesel = { workspace = true }

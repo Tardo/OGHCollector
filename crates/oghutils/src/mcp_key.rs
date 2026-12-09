@@ -11,14 +11,27 @@ use sha2::Sha256;
 const PREFIX: &str = "ogh_";
 const DOMAIN: &[u8] = b"ogh-mcp-key:v1:";
 
+/// Shortest secret accepted: every user sees a MAC of it (their key), so a short one can be
+/// brute-forced offline and then forge anyone's key.
+pub const MIN_SECRET_LEN: usize = 32;
+
 /// Shared secret: `OGHCOLLECTOR_MCP_KEY_SECRET`, else the Docker secret `mcp_key_secret`.
-/// `None` = keys disabled.
-pub fn secret() -> Option<String> {
-    let s = std::env::var("OGHCOLLECTOR_MCP_KEY_SECRET")
+/// `Ok(None)` = keys disabled; `Err` = a secret shorter than `MIN_SECRET_LEN`.
+pub fn secret() -> Result<Option<String>, String> {
+    let Some(s) = std::env::var("OGHCOLLECTOR_MCP_KEY_SECRET")
         .ok()
-        .or_else(|| std::fs::read_to_string("/run/secrets/mcp_key_secret").ok())?;
+        .or_else(|| std::fs::read_to_string("/run/secrets/mcp_key_secret").ok())
+    else {
+        return Ok(None);
+    };
     let s = s.trim().to_string();
-    (!s.is_empty()).then_some(s)
+    match s.len() {
+        0 => Ok(None),
+        n if n < MIN_SECRET_LEN => Err(format!(
+            "the MCP key secret must have at least {MIN_SECRET_LEN} characters (e.g. `openssl rand -hex 32`)"
+        )),
+        _ => Ok(Some(s)),
+    }
 }
 
 fn mac(secret: &str, id: &str) -> Hmac<Sha256> {
@@ -55,6 +68,15 @@ pub fn verify(secret: &str, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_secrets_are_refused() {
+        std::env::set_var("OGHCOLLECTOR_MCP_KEY_SECRET", "short");
+        assert!(secret().is_err());
+        std::env::set_var("OGHCOLLECTOR_MCP_KEY_SECRET", "x".repeat(MIN_SECRET_LEN));
+        assert!(secret().unwrap().is_some());
+        std::env::remove_var("OGHCOLLECTOR_MCP_KEY_SECRET");
+    }
 
     #[test]
     fn roundtrip() {
