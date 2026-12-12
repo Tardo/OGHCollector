@@ -92,8 +92,8 @@ pub struct ModuleControllerResponse {
     pub docstring: Option<String>,
 }
 
-// Grave security findings only ("error" severity): minor ones are counted
-// separately; their details remain in the system_event log.
+// One static-analysis security finding: grave ones ("error" severity) go in
+// `security_warnings`, minor ones ("warning") in `security_minor`.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct ModuleSecurityWarningResponse {
     pub code: String,
@@ -266,7 +266,9 @@ pub struct ModuleFullInfoResponse {
     pub models: Vec<ModuleModelResponse>,
     pub controllers: Vec<ModuleControllerResponse>,
     pub security_warnings: Vec<ModuleSecurityWarningResponse>,
+    /// `security_minor.len()`, kept for clients that only read the count.
     pub security_warning_count: usize,
+    pub security_minor: Vec<ModuleSecurityWarningResponse>,
     pub migration_considerations: Vec<ModuleMigrationConsiderationResponse>,
     /// Modules (same Odoo version, any repository) that declare this module
     /// as an Odoo dependency.
@@ -357,21 +359,27 @@ fn get_module_controllers(
 fn get_module_security_warnings(
     conn: &mut SqliteConnection,
     module_version_id: &i64,
-) -> (Vec<ModuleSecurityWarningResponse>, usize) {
+) -> (
+    Vec<ModuleSecurityWarningResponse>,
+    Vec<ModuleSecurityWarningResponse>,
+) {
     let mut errors = Vec::new();
-    let mut warnings = 0;
+    let mut warnings = Vec::new();
     for w in models::module_security_warning::get_by_module_version_id(conn, module_version_id) {
-        if w.severity == models::module_security_warning::SEVERITY_WARNING {
-            warnings += 1;
+        let list = if w.severity == models::module_security_warning::SEVERITY_WARNING {
+            &mut warnings
         } else if w.severity == models::module_security_warning::SEVERITY_ERROR {
-            errors.push(ModuleSecurityWarningResponse {
-                code: w.code,
-                message: w.message,
-                xml_id: w.xml_id,
-                file: w.file,
-                line: w.line,
-            });
-        }
+            &mut errors
+        } else {
+            continue;
+        };
+        list.push(ModuleSecurityWarningResponse {
+            code: w.code,
+            message: w.message,
+            xml_id: w.xml_id,
+            file: w.file,
+            line: w.line,
+        });
     }
     (errors, warnings)
 }
@@ -483,7 +491,7 @@ pub fn process_modules_db(
             Some(v) => models::module_version::get_by_module_id_version_module(conn, &module.id, v),
             None => models::module_version::resolve_current(conn, module),
         };
-        let (security_warnings, security_warning_count) = resolved_version
+        let (security_warnings, security_minor) = resolved_version
             .as_ref()
             .map(|mv| get_module_security_warnings(conn, &mv.id))
             .unwrap_or_default();
@@ -525,7 +533,7 @@ pub fn process_modules_db(
         let health = module_health(
             resolved_version
                 .as_ref()
-                .map(|_| (security_warnings.len(), security_warning_count)),
+                .map(|_| (security_warnings.len(), security_minor.len())),
             months_idle,
             required_by.len(),
             series.len(),
@@ -558,7 +566,8 @@ pub fn process_modules_db(
             models: module_models,
             controllers,
             security_warnings,
-            security_warning_count,
+            security_warning_count: security_minor.len(),
+            security_minor,
             migration_considerations,
             required_by,
             glue_modules,

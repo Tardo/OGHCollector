@@ -768,6 +768,9 @@ msgstr "Métodos"
 msgid "Migration PRs"
 msgstr "PRs de migración"
 
+msgid "Migration"
+msgstr "Migración"
+
 msgid "Migration considerations"
 msgstr "Consideraciones de migración"
 

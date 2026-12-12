@@ -66,39 +66,59 @@
         <span>{% set _i267 %}<b>{{ module.controllers | length }}</b>{% endset %}{{ "{0} HTTP endpoint{1}"|t(_i267, (module.controllers | length != 1 and 's' or '')) }}</span>
     </div>
 </section>
-{% if module.security_warnings %}
-<div class="dev-only alert alert-danger" role="alert">
-    <h5 class="alert-heading"><span class="material-icons" aria-hidden="true">warning</span> {{ "Security warnings"|t }}</h5>
-    <ul>
-        {% for w in module.security_warnings %}
-        <li>{% if w.xml_id %}<code>{{ w.xml_id }}</code> &mdash; {% endif %}{{ w.message }} <span class="badge text-bg-danger">{{ w.code }}</span>{% if w.file %} &middot; <a href="{{ repo_files ~ '/blob/' ~ module.odoo_version ~ '/' ~ module.source_path ~ '/' ~ w.file }}{% if w.line %}#L{{ w.line }}{% endif %}" target="_blank" rel="noopener noreferrer">{{ "source"|t }}</a>{% endif %}</li>
-        {% endfor %}
+{# Findings pane: one tab per kind, each with its count. Security and
+   migration are dev-only; in user mode the nav hides and the license pane
+   shows alone (module.scss), so the panel is dev-only when license has none.
+   Ids carry the version: every version tab-pane renders its own copy. #}
+{% set sec_minor = module.security_minor or [] %}
+{% set n_sec = (module.security_warnings | length) + (sec_minor | length) %}
+{% set n_lic = lr.findings | length %}
+{% set n_mig = module.migration_considerations | length %}
+{% if n_sec or n_lic or n_mig %}
+{% set fid = 'findings-' ~ (module.odoo_version | replace('.', '-')) %}
+{% set first = n_sec and 'security' or (n_lic and 'license' or 'migration') %}
+{% macro finding_tab(key, icon, label, count, extra_class) %}
+        <li class="nav-item{{ extra_class }}" role="presentation"><button class="nav-link{{ first == key and ' active' or '' }}{{ not count and ' disabled' or '' }}" id="{{ fid }}-{{ key }}-tab" data-bs-toggle="pill" data-bs-target="#{{ fid }}-{{ key }}" type="button" role="tab" aria-controls="{{ fid }}-{{ key }}" aria-selected="{{ first == key and 'true' or 'false' }}"><span class="material-icons" aria-hidden="true">{{ icon }}</span> {{ label }} {{ caller() }}</button></li>
+{% endmacro %}
+{% macro source_link(item) %}{% if item.file %} &middot; <a href="{{ repo_files ~ '/blob/' ~ module.odoo_version ~ '/' ~ module.source_path ~ '/' ~ item.file }}{% if item.line %}#L{{ item.line }}{% endif %}" target="_blank" rel="noopener noreferrer">{{ "source"|t }}</a>{% endif %}{% endmacro %}
+<section class="panel module-findings{{ not n_lic and ' dev-only' or '' }}" aria-label="{{ 'Findings'|t }}">
+    <header class="panel-header"><h2>{{ "Findings"|t }}</h2>
+    <ul class="nav nav-pills" role="tablist">
+        {% call finding_tab('security', 'shield', "Security"|t, n_sec, ' dev-only') %}<span class="badge text-bg-danger" title="{{ 'Grave findings'|t }}">{{ module.security_warnings | length }}</span><span class="badge text-bg-warning" title="{{ 'Minor findings'|t }}">{{ sec_minor | length }}</span>{% endcall %}
+        {% call finding_tab('license', 'gavel', "License"|t, n_lic, '') %}<span class="badge {{ n_lic and lr.findings[0].severity == 'error' and 'text-bg-danger' or 'text-bg-light border' }}">{{ n_lic }}</span>{% endcall %}
+        {% call finding_tab('migration', 'build', "Migration"|t, n_mig, ' dev-only') %}<span class="badge text-bg-light border">{{ n_mig }}</span>{% endcall %}
     </ul>
-    <p class="mb-0 small">{{ "Found by automated static analysis: these patterns are usually risky, but only a manual review of the module can confirm a real issue."|t }} <a href="/about#security">{{ "Methodology"|t }}</a></p>
-</div>
-{% endif %}
-{% if lr.findings %}
-{% set lr_level = lr.findings[0].severity %}
-<div class="alert alert-{{ lr_level == 'error' and 'danger' or (lr_level == 'warning' and 'warning' or 'info') }}" role="alert">
-    <h5 class="alert-heading"><span class="material-icons" aria-hidden="true">gavel</span> {{ "License review"|t }}</h5>
-    <ul>
-        {% for f in lr.findings %}
-        <li>{{ f.message }} <span class="badge {{ f.severity == 'error' and 'text-bg-danger' or (f.severity == 'warning' and 'text-bg-warning' or 'text-bg-info') }}">{{ f.code }}</span></li>
-        {% endfor %}
-    </ul>
-    <p class="mb-0 small">{{ "Based on the manifest licenses of this module and everything it depends on: a heuristic to spot problems early, not legal advice."|t }} <a href="/about#licenses">{{ "Methodology"|t }}</a></p>
-</div>
-{% endif %}
-{% if module.migration_considerations %}
-<div class="dev-only alert alert-warning" role="alert">
-    <h5 class="alert-heading"><span class="material-icons" aria-hidden="true">build</span> {{ "Migration considerations"|t }}</h5>
-    <ul>
-        {% for c in module.migration_considerations %}
-        <li>{% if c.context %}<code>{{ c.context }}</code> &mdash; {% endif %}{{ c.message }} <span class="badge {{ c.severity == 'warning' and 'text-bg-warning' or 'text-bg-secondary' }}">{{ c.code }}</span>{% if c.file %} &middot; <a href="{{ repo_files ~ '/blob/' ~ module.odoo_version ~ '/' ~ module.source_path ~ '/' ~ c.file }}{% if c.line %}#L{{ c.line }}{% endif %}" target="_blank" rel="noopener noreferrer">{{ "source"|t }}</a>{% endif %}</li>
-        {% endfor %}
-    </ul>
-    <p class="mb-0 small">Migration review checklist, not a compatibility verdict. "Migrating to X.0" applies once you upgrade to that version; "Since X.0" means this version already ignores or rejects that code. <a href="/about#migration">{{ "Methodology"|t }}</a></p>
-</div>
+    </header>
+    <div class="tab-content panel-body">
+        <div class="tab-pane fade findings-security dev-only{{ first == 'security' and ' show active' or '' }}" id="{{ fid }}-security" role="tabpanel" aria-labelledby="{{ fid }}-security-tab">
+            {% for title, badge, items in [("Grave"|t, 'text-bg-danger', module.security_warnings), ("Minor"|t, 'text-bg-warning', sec_minor)] if items %}
+            <h3 class="subsection-title">{{ title }} <span class="badge {{ badge }}">{{ items | length }}</span></h3>
+            <ul>
+                {% for w in items %}
+                <li>{% if w.xml_id %}<code>{{ w.xml_id }}</code> &mdash; {% endif %}{{ w.message }} <span class="badge {{ badge }}">{{ w.code }}</span>{{ source_link(w) }}</li>
+                {% endfor %}
+            </ul>
+            {% endfor %}
+            <p class="mb-0 small text-body-secondary">{{ "Found by automated static analysis: these patterns are usually risky, but only a manual review of the module can confirm a real issue."|t }} <a href="/about#security">{{ "Methodology"|t }}</a></p>
+        </div>
+        <div class="tab-pane fade findings-license{{ first == 'license' and ' show active' or '' }}" id="{{ fid }}-license" role="tabpanel" aria-labelledby="{{ fid }}-license-tab">
+            <ul>
+                {% for f in lr.findings %}
+                <li>{{ f.message }} <span class="badge {{ f.severity == 'error' and 'text-bg-danger' or (f.severity == 'warning' and 'text-bg-warning' or 'text-bg-info') }}">{{ f.code }}</span></li>
+                {% endfor %}
+            </ul>
+            <p class="mb-0 small text-body-secondary">{{ "Based on the manifest licenses of this module and everything it depends on: a heuristic to spot problems early, not legal advice."|t }} <a href="/about#licenses">{{ "Methodology"|t }}</a></p>
+        </div>
+        <div class="tab-pane fade findings-migration dev-only{{ first == 'migration' and ' show active' or '' }}" id="{{ fid }}-migration" role="tabpanel" aria-labelledby="{{ fid }}-migration-tab">
+            <ul>
+                {% for c in module.migration_considerations %}
+                <li>{% if c.context %}<code>{{ c.context }}</code> &mdash; {% endif %}{{ c.message }} <span class="badge {{ c.severity == 'warning' and 'text-bg-warning' or 'text-bg-secondary' }}">{{ c.code }}</span>{{ source_link(c) }}</li>
+                {% endfor %}
+            </ul>
+            <p class="mb-0 small text-body-secondary">Migration review checklist, not a compatibility verdict. "Migrating to X.0" applies once you upgrade to that version; "Since X.0" means this version already ignores or rejects that code. <a href="/about#migration">{{ "Methodology"|t }}</a></p>
+        </div>
+    </div>
+</section>
 {% endif %}
 <div class="module-layout">
     <div class="module-main">

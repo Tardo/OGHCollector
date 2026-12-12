@@ -28,9 +28,10 @@
 //! its caller's whole dict under `sudo()` (grave), eval/exec, pickle/unsafe YAML, `shell=True`,
 //! `verify=False`, user-writable `Html(sanitize=False)`). `test_*`/"Tests"-category modules are
 //! skipped, and so are records from the manifest's `demo` files. Every
-//! finding is stored in `module_security_warning`; grave ones (`error`) are shown on the module
-//! detail page, minor ones (`warning`) are counted there and also logged as a `system_event` the
-//! first time they appear for a version snapshot. The analyzer also extracts every `http.route`
+//! finding is stored in `module_security_warning`; both grave (`error`) and minor (`warning`) ones
+//! are listed in the module page's findings pane (`/v1`: `security_warnings` / `security_minor`),
+//! and minor ones are also logged as a `system_event` the first time they appear for a version
+//! snapshot. The analyzer also extracts every `http.route`
 //! endpoint (paths, resolved auth, type, methods, csrf, sudo usage) into `module_controller`, shown
 //! on the module page and served via `/api/v1/module/*` and MCP `get_module_code_analysis`.
 use sqlitedb::models::module_code_analysis::{

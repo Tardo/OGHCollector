@@ -125,6 +125,29 @@
     .stat-card-value .security-indicator { font-size: 0.95rem; }
 }
 
+// Findings pane (security / license / migration), one tab per kind.
+.module-findings {
+    margin-bottom: 1.25rem;
+
+    .panel-header { flex-wrap: wrap; }
+    .nav-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.25rem 0.75rem;
+        .material-icons { font-size: 1.1rem; }
+    }
+    .tab-pane ul:last-of-type { margin-bottom: 0.75rem; }
+    .subsection-title:first-child { margin-top: 0; }
+}
+
+// User mode: security and migration (dev-only) drop out, so the license pane
+// shows alone, whichever tab was active.
+html[data-mode='user'] .module-findings {
+    .nav { display: none; }
+    .findings-license { display: block; opacity: 1; }
+}
+
 .module-summary > .module-health {
     display: grid;
     grid-template-columns: 9rem minmax(0, 1fr);

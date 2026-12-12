@@ -109,6 +109,7 @@ async fn the_api_answers_from_the_db() {
             "organization",
             "repository",
             "required_by",
+            "security_minor",
             "security_warning_count",
             "security_warnings",
             "source_path",

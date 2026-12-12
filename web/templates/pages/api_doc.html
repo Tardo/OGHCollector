@@ -410,6 +410,7 @@ curl -s -H "Authorization: Basic $(printf '%s' 'user:password' | base64)" '{{ RE
         \"line\": number|null
     }],
     \"security_warning_count\": number,
+    \"security_minor\": Array[{ ...same fields as security_warnings }],
     \"migration_considerations\": Array[{
         \"severity\": string,
         \"code\": string,

@@ -926,7 +926,8 @@ mod template_tests {
                 "description": "## Usage\n\n<b>x</b>\n\n![s](../static/description/s.png)",
                 "folder_size": 0,
                 "security_warnings": [{"file": "models/test.py", "line": 42, "code": "TEST"}],
-                "security_warning_count": 0,
+                "security_warning_count": 1,
+                "security_minor": [{"file": "models/minor.py", "line": 3, "code": "MINOR_X", "message": "minor msg"}],
                 "migration_considerations": [],
                 "dependencies": {"odoo": {}, "pip": [], "bin": []},
                 "required_by": [],
@@ -963,6 +964,13 @@ mod template_tests {
             assert!(html.contains(&format!(
                 "https://github.com/{org}/{repo}/blob/18.0/{path}/models/test.py#L42"
             )));
+            // Findings pane: minor findings listed, ids carry the version.
+            assert!(html.contains("minor msg") && html.contains(">MINOR_X</span>"));
+            assert!(html.contains(&format!(
+                "https://github.com/{org}/{repo}/blob/18.0/{path}/models/minor.py#L3"
+            )));
+            assert!(html.contains(r#"id="findings-18-0-security""#));
+            assert!(html.contains(r#"id="findings-18-0-license""#));
             let group = json!({
                 "odoo_version": "18.0",
                 "pull_requests": [],
