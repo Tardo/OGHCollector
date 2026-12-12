@@ -355,6 +355,16 @@ fn is_secret_field_name(name: &str) -> bool {
             || pair("private", "key"))
 }
 
+/// High-sensitivity personal-data field names (not credentials). Letting
+/// portal/public users read them over RPC is a privacy breach (GDPR), a
+/// different harm than a leaked credential, so it is reported separately.
+/// Whole words only: `salaried` is not `salary`. No company identifiers
+/// (EIN, VAT): those are public business data, not personal data.
+fn is_sensitive_pii_field_name(name: &str) -> bool {
+    name.split('_')
+        .any(|w| matches!(w, "iban" | "ssn" | "ssnid" | "salary" | "wage"))
+}
+
 /// A record rule of this module that limits `group` (None: a global rule,
 /// so everyone) to the user's own records on `model` for operation `perm`:
 /// each user then reads only their own secrets (core survey's answer
@@ -394,11 +404,16 @@ fn own_domain(d: &str) -> bool {
         })
 }
 
-/// The stored credential fields of one model class: none for wizards or
-/// models that override `read()` (core res.users masks its password there);
-/// computed/related fields and fields another field's inverse writes (OCA
-/// keychain stores ciphertext that way) aren't stored credentials.
-fn secret_fields(m: &ModelAnalysisInfo) -> Vec<String> {
+/// The stored fields of one model class, of one of `types`, whose name
+/// matches `pred` and are actually stored here: none for wizards or models that override
+/// `read()` (core res.users masks its password there); computed/related
+/// fields and fields another field's inverse writes (OCA keychain stores
+/// ciphertext that way) aren't stored. Used for credentials and PII alike.
+fn stored_fields(
+    m: &ModelAnalysisInfo,
+    types: &[&str],
+    pred: impl Fn(&str) -> bool,
+) -> Vec<String> {
     let kind = m
         .attrs
         .as_ref()
@@ -414,8 +429,8 @@ fn secret_fields(m: &ModelAnalysisInfo) -> Vec<String> {
     m.fields
         .iter()
         .filter(|f| {
-            matches!(f.field_type.as_str(), "Char" | "Text")
-                && is_secret_field_name(&f.name)
+            types.contains(&f.field_type.as_str())
+                && pred(&f.name)
                 && !["groups", "compute", "related"]
                     .iter()
                     .any(|k| has(&f.attrs, k))
@@ -427,17 +442,33 @@ fn secret_fields(m: &ModelAnalysisInfo) -> Vec<String> {
         .collect()
 }
 
+/// The stored credential fields of one model class.
+fn secret_fields(m: &ModelAnalysisInfo) -> Vec<String> {
+    stored_fields(m, &["Char", "Text"], is_secret_field_name)
+}
+
+/// The stored sensitive personal-data fields of one model class (salaries
+/// are numbers).
+fn pii_fields(m: &ModelAnalysisInfo) -> Vec<String> {
+    stored_fields(
+        m,
+        &["Char", "Text", "Float", "Monetary", "Integer"],
+        is_sensitive_pii_field_name,
+    )
+}
+
 /// Core models every user can read (portal and public included) whatever
 /// module adds fields to them: core's own access rights grant it, in every
 /// version. l10n_ro_edi kept its eFactura secret on res.company until
 /// Odoo's 095e7c996e.
 const EVERYONE_READABLE_MODELS: [&str; 2] = ["res.company", "website"];
 
-/// Credentials readable by portal/public users through `search_read`
-/// (OCA mail_gateway's bot `token`, fixed in 0fd2edc): a read grant of this
-/// module for portal/public (or for everyone) on a model whose fields hold
-/// them with no `groups=`, or such fields added to an
-/// `EVERYONE_READABLE_MODELS` model. Read-only grants are otherwise silent
+/// Credentials and sensitive personal data readable by portal/public users
+/// through `search_read` (OCA mail_gateway's bot `token`, fixed in 0fd2edc):
+/// a read grant of this module for portal/public (or for everyone) on a model
+/// whose fields hold them with no `groups=`, or credential fields added to an
+/// `EVERYONE_READABLE_MODELS` model (not personal data there: a company's
+/// IBAN is printed on its invoices). Read-only grants are otherwise silent
 /// (normal for portal), so this is the one place that looks at what the
 /// readable model contains. Grants a rule narrows to the user's own records
 /// don't count.
@@ -445,18 +476,24 @@ pub fn analyze_secret_reads(
     records: &[RecordAnalysisInfo],
     models: &[ModelAnalysisInfo],
 ) -> Vec<SecurityWarningInfo> {
-    let mut out = Vec::new();
-    let mut reported: Vec<&str> = Vec::new();
-    let secrets_of = |name: &str| {
-        let mut secrets: Vec<String> = models
+    fn collect(
+        models: &[ModelAnalysisInfo],
+        pick: fn(&ModelAnalysisInfo) -> Vec<String>,
+        name: &str,
+    ) -> Vec<String> {
+        let mut v: Vec<String> = models
             .iter()
             .filter(|m| m.model_name == name)
-            .flat_map(secret_fields)
+            .flat_map(pick)
             .collect();
-        secrets.sort();
-        secrets.dedup();
-        secrets
-    };
+        v.sort();
+        v.dedup();
+        v
+    }
+    let secrets_of = |name: &str| collect(models, secret_fields, name);
+    let pii_of = |name: &str| collect(models, pii_fields, name);
+    let mut out = Vec::new();
+    let mut reported: Vec<&str> = Vec::new();
     for rec in records {
         if rec.model != "ir.model.access"
             || perm_explicit_false(rec, "active")
@@ -486,23 +523,38 @@ pub fn analyze_secret_reads(
             continue;
         };
         let secrets = secrets_of(&model.model_name);
-        if secrets.is_empty() {
+        let pii = pii_of(&model.model_name);
+        if secrets.is_empty() && pii.is_empty() {
             continue;
         }
         reported.push(&model.model_name);
         let who = group.map_or("every user (portal/public included)".to_string(), |g| {
             format!("'{g}'")
         });
-        out.push(warning(
-            rec,
-            SEVERITY_ERROR,
-            "acl-public-read-secret",
-            format!(
-                "ACL grants read on '{}' to {who}, and its credential fields ({}) have no `groups=`: those users can read them over RPC. Restrict the fields with `groups=` or drop the grant. CWE-200.",
-                model.model_name,
-                secrets.join(", ")
-            ),
-        ));
+        if !secrets.is_empty() {
+            out.push(warning(
+                rec,
+                SEVERITY_ERROR,
+                "acl-public-read-secret",
+                format!(
+                    "ACL grants read on '{}' to {who}, and its credential fields ({}) have no `groups=`: those users can read them over RPC. Restrict the fields with `groups=` or drop the grant. CWE-200.",
+                    model.model_name,
+                    secrets.join(", ")
+                ),
+            ));
+        }
+        if !pii.is_empty() {
+            out.push(warning(
+                rec,
+                SEVERITY_ERROR,
+                "acl-public-read-pii",
+                format!(
+                    "ACL grants read on '{}' to {who}, and its personal-data fields ({}) have no `groups=`: those users can read them over RPC (privacy/GDPR breach). Restrict the fields with `groups=` or drop the grant. CWE-359.",
+                    model.model_name,
+                    pii.join(", ")
+                ),
+            ));
+        }
     }
     for name in EVERYONE_READABLE_MODELS {
         let secrets = secrets_of(name);
@@ -776,6 +828,11 @@ pub fn analyze_facts(facts: &[MigrationFactInfo]) -> Vec<SecurityWarningInfo> {
                 SEVERITY_WARNING,
                 "tls-verify-disabled",
                 format!("`{snippet}` disables TLS certificate verification, allowing man-in-the-middle on this connection. CWE-295."),
+            ),
+            "weak_password_hash" => (
+                SEVERITY_WARNING,
+                "weak-password-hash",
+                format!("`{snippet}` hashes a password/PIN with a fast digest: a leaked hash is brute-forced offline in seconds. Use a slow salted KDF (`passlib`, as `res.users` does, or `hashlib.pbkdf2_hmac`). CWE-916."),
             ),
             _ => continue,
         };
@@ -1515,6 +1572,7 @@ mod tests {
             fact("unsafe_deserialization"),
             fact("shell_injection"),
             fact("tls_verify_disabled"),
+            fact("weak_password_hash"),
             fact("rpc_sudo_write"),
             fact("rpc_sudo_input"),
             fact("route_sudo_input"),
@@ -1535,6 +1593,7 @@ mod tests {
                 ("unsafe-deserialization", SEVERITY_WARNING),
                 ("shell-injection", SEVERITY_WARNING),
                 ("tls-verify-disabled", SEVERITY_WARNING),
+                ("weak-password-hash", SEVERITY_WARNING),
                 ("rpc-sudo-write", SEVERITY_ERROR),
                 ("rpc-sudo-input", SEVERITY_WARNING),
                 ("route-sudo-input", SEVERITY_WARNING),
@@ -1693,5 +1752,49 @@ mod tests {
         let found = analyze_secret_reads(&[], &[on_company]);
         assert_eq!(found[0].xml_id.as_deref(), Some("res.company"));
         assert_eq!(found[0].severity, SEVERITY_ERROR);
+    }
+
+    #[test]
+    fn test_portal_read_of_personal_data_is_grave() {
+        let typed = |name: &str, ty: &str| ModelAnalysisInfo {
+            model_name: "res.partner".to_string(),
+            fields: vec![sqlitedb::models::module_code_analysis::FieldAnalysisInfo {
+                name: name.to_string(),
+                field_type: ty.to_string(),
+                relation: None,
+                attrs: Some(serde_json::json!({})),
+            }],
+            ..Default::default()
+        };
+        let model = |name: &str| typed(name, "Char");
+        let portal = access_csv("base.group_portal", ["1", "0", "0", "0"]);
+        // iban and salary (a number) are personal data: portal read is a
+        // privacy breach.
+        let found = analyze_secret_reads(
+            std::slice::from_ref(&portal),
+            &[model("iban"), typed("salary", "Monetary"), model("ssnid")],
+        );
+        assert!(found
+            .iter()
+            .any(|w| w.code == "acl-public-read-pii" && w.message.contains("iban")));
+        assert!(found
+            .iter()
+            .any(|w| w.code == "acl-public-read-pii" && w.message.contains("salary")));
+        assert!(found
+            .iter()
+            .any(|w| w.code == "acl-public-read-pii" && w.message.contains("ssnid")));
+        // A company identifier isn't personal data; a group-restricted field
+        // isn't exposed.
+        let mut restricted = model("iban");
+        restricted.fields[0].attrs = Some(serde_json::json!({"groups": "'base.group_system'"}));
+        assert!(analyze_secret_reads(
+            std::slice::from_ref(&portal),
+            &[model("ein"), model("salaried"), restricted]
+        )
+        .is_empty());
+        // A company's IBAN on res.company is printed on its invoices: silent.
+        let mut company = model("iban");
+        company.model_name = "res.company".to_string();
+        assert!(analyze_secret_reads(&[], &[company]).is_empty());
     }
 }

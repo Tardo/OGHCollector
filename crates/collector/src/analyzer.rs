@@ -1441,9 +1441,43 @@ def _analyze_sudo_input(tree, rel_path, lines):
     return facts
 
 
+_FAST_DIGESTS = {"md5", "sha1", "sha224", "sha256", "sha384", "sha512", "blake2b", "blake2s", "sha3_256", "sha3_512"}
+_PASSWORD_WORDS = {"password", "passwd", "pwd", "pin", "passcode", "passphrase"}
+
+
+def _fast_digest_of_password(call, name):
+    # hashlib.sha1(pin), `from hashlib import md5; md5(password)` or
+    # hashlib.new("sha256", password): the hashed value names a password/PIN
+    # (a variable, attribute or subscript key such as e['pin']).
+    algo = name[len("hashlib."):] if name.startswith("hashlib.") else name
+    if name == "hashlib.new":
+        data = call.args[1] if len(call.args) > 1 else None
+    elif algo in _FAST_DIGESTS:
+        data = call.args[0] if call.args else None
+    else:
+        return False
+    if data is None:
+        return False
+    words = set()
+    for x in ast.walk(data):
+        if isinstance(x, ast.Name):
+            text = x.id
+        elif isinstance(x, ast.Attribute):
+            text = x.attr
+        elif isinstance(x, ast.Constant) and isinstance(x.value, str):
+            text = x.value
+        else:
+            continue
+        words.update(re.split(r"[^a-z0-9]+", text.lower()))
+    return bool(words & _PASSWORD_WORDS)
+
+
 def _analyze_dangerous_calls(tree, rel_path, lines):
     # Sinks that are dangerous with any non-literal input: arbitrary code
-    # execution, unsafe deserialization, shell injection, disabled TLS checks.
+    # execution, unsafe deserialization, shell injection, disabled TLS checks,
+    # and a password/PIN hashed with a fast digest (MD5/SHA-x: brute-forced
+    # offline). Digests of anything else (checksums, cache keys, WebSocket
+    # handshakes, Gravatar) are fine and stay silent.
     facts = []
     for n in ast.walk(tree):
         if not isinstance(n, ast.Call):
@@ -1469,6 +1503,8 @@ def _analyze_dangerous_calls(tree, rel_path, lines):
             kind = "shell_injection"
         elif isinstance(kwargs.get("verify"), ast.Constant) and kwargs["verify"].value is False:
             kind = "tls_verify_disabled"
+        elif _fast_digest_of_password(n, name):
+            kind = "weak_password_hash"
         if kind and not _suppressed(lines, n):
             facts.append(
                 {
@@ -2111,7 +2147,7 @@ def load(path):
 /// collector::security and collector::migration. Stored per module, so a
 /// module is re-analyzed when this changes even if its branch never gets
 /// another commit. Bump it whenever any of those three change.
-pub const ANALYSIS_VERSION: i32 = 6;
+pub const ANALYSIS_VERSION: i32 = 7;
 
 #[derive(Debug, Default)]
 pub struct GitInfo {
@@ -3632,6 +3668,11 @@ def helpers(data, cmd):
     subprocess.run(cmd, shell=True)  # D4
     subprocess.run(["ls"], shell=False)
     requests.get("https://x", verify=False)  # D5
+    hashlib.sha1(e["pin"].encode())  # D6
+    hashlib.md5(self.password)  # D7
+    hashlib.new("sha256", user_pwd)  # D8
+    hashlib.sha1(data)
+    hashlib.md5(email.lower().encode())
 "#,
         )
         .unwrap();
@@ -3655,6 +3696,10 @@ def helpers(data, cmd):
             ("D3", "unsafe_deserialization"),
             ("D4", "shell_injection"),
             ("D5", "tls_verify_disabled"),
+            ("D6", "weak_password_hash"),
+            ("D7", "weak_password_hash"),
+            ("D8", "weak_password_hash"),
+            // Digests of anything but a password/PIN (checksums, Gravatar) stay silent.
             // R2 and R4 share R1's and R3's functions: one review item each.
             ("R1", "sql_injection"),
             ("R3", "sql_injection"),

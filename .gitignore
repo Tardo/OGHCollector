@@ -8,6 +8,7 @@
 /data/*.lock
 /data/.*.lock
 /data/.fastembed_cache/
+/data/repos/
 /.vscode
 *.db
 *.db-shm
