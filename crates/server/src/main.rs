@@ -367,10 +367,12 @@ async fn main() -> std::io::Result<()> {
                     .add(("Vary", "Cookie, Accept-Language"))
                     // Pages show third-party text (module names, READMEs, git authors): no
                     // inline script runs even if some escaping is missed. Images: data: icons,
-                    // README images on any https host.
+                    // README images on any https host. Workers: the atlas' ForceAtlas2 layout
+                    // runs in a worker built from a blob: URL by our own bundle.
                     .add((
                         "Content-Security-Policy",
-                        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+                        "default-src 'self'; script-src 'self'; worker-src 'self' blob:; \
+                         style-src 'self' 'unsafe-inline'; \
                          img-src 'self' data: https:; object-src 'none'; base-uri 'self'; \
                          form-action 'self'; frame-ancestors 'self'",
                     ))
