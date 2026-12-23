@@ -300,6 +300,8 @@
             <dd>The full dependency closure: every Odoo module, Python package and system binary it needs, directly or transitively &mdash; plus a license review of it.</dd>
             <dt>compare_module_versions</dt>
             <dd>What changed between two Odoo versions: manifest, dependencies, models/fields/methods, views and HTTP routes &mdash; for planning a migration.</dd>
+            <dt>find_missing_core_symbols</dt>
+            <dd>Which modules inherit a model, or redefine a public method, that Odoo's own addons no longer have at a later version. Missing, not proven to break; private methods aren't covered.</dd>
             <dt>get_module_code_analysis</dt>
             <dd>The XML views, models/fields/methods, records and controllers the module defines or extends. The most detailed &mdash; and heaviest &mdash; tool on this server.</dd>
         </dl>

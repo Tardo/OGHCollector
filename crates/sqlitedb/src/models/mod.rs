@@ -32,6 +32,7 @@ pub mod openupgrade_rename;
 pub mod pull_request;
 pub mod pull_request_history;
 pub mod pull_request_module;
+pub mod symbol_impact;
 pub mod system_event;
 pub mod system_event_type;
 pub mod workflow_action;

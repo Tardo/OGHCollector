@@ -2516,3 +2516,48 @@ msgstr "Na lista de módulos que a OCA recomenda para todo proxecto Odoo (odoo-c
 
 msgid "Source list on odoo-community.org"
 msgstr "Lista orixinal en odoo-community.org"
+
+msgid "Core symbols missing in {0}"
+msgstr "Símbolos do core que faltan en {0}"
+
+msgid "Models that modules at {0} inherit, and public methods they redefine, that Odoo's own addons no longer have at {1}. Missing does not mean the module breaks: a redefined method may just be dead code. Private methods, fields and views are not covered."
+msgstr "Modelos que herdan os módulos de {0}, e métodos públicos que redefinen, que os addons de Odoo xa non teñen en {1}. Que falte non significa que o módulo rompa: un método redefinido pode ser só código morto. Non cobre métodos privados, campos nin vistas."
+
+msgid "Symbol"
+msgstr "Símbolo"
+
+msgid "Odoo module"
+msgstr "Módulo de Odoo"
+
+msgid "Affected modules"
+msgstr "Módulos afectados"
+
+msgid "method"
+msgstr "método"
+
+msgid "whole model"
+msgstr "modelo enteiro"
+
+msgid "Its Odoo module isn't indexed at {0}: it may have been removed or not collected"
+msgstr "O seu módulo de Odoo non está indexado en {0}: pode terse eliminado ou non terse recollido"
+
+msgid "no data"
+msgstr "sen datos"
+
+msgid "already in {0}"
+msgstr "xa está en {0}"
+
+msgid "None found."
+msgstr "Non se atopou ningún."
+
+msgid "It doesn't depend on any Odoo module that had it: same name by chance, or a dependency missing in its manifest"
+msgstr "Non depende de ningún módulo de Odoo que o tivese: coincidencia de nome, ou falta unha dependencia no seu manifesto"
+
+msgid "doesn't depend on {0}"
+msgstr "non depende de {0}"
+
+msgid "Not found among its dependencies, but some of them aren't indexed"
+msgstr "Non aparece entre as súas dependencias, pero algunhas non están indexadas"
+
+msgid "unconfirmed dependency"
+msgstr "dependencia sen confirmar"

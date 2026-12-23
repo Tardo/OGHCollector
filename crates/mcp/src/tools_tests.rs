@@ -44,6 +44,7 @@ fn tool_names_and_required_params_are_stable() {
             "compare_module_versions",
             &["from_version", "technical_name", "to_version"][..],
         ),
+        ("find_missing_core_symbols", &["from_version", "to_version"]),
         ("get_committer_activity", &["name"]),
         ("get_doodba_project", &["odoo_version", "org", "repo"]),
         ("get_module", &["odoo_version", "technical_name"]),
@@ -140,6 +141,20 @@ async fn a_bad_odoo_version_is_invalid_params() {
             "compare_module_versions",
             mcp.compare_module_versions(params(
                 json!({"technical_name": "web_widget_demo", "from_version": bad, "to_version": "18.0"}),
+            ))
+            .await,
+        ),
+        (
+            "find_missing_core_symbols",
+            mcp.find_missing_core_symbols(params(
+                json!({"from_version": bad, "to_version": "18.0"}),
+            ))
+            .await,
+        ),
+        (
+            "find_missing_core_symbols (backwards)",
+            mcp.find_missing_core_symbols(params(
+                json!({"from_version": "18.0", "to_version": "17.0"}),
             ))
             .await,
         ),
@@ -397,4 +412,84 @@ async fn doodba_project_tools_are_off_unless_enabled() {
         .await,
     );
     assert_eq!(missing, Value::Null);
+}
+
+// Odoo's `sale` at 17.0 and 18.0 with their models: `sale.cancel` is gone in
+// 18.0, and the fixture's 17.0 web_widget_demo inherits it.
+#[tokio::test]
+async fn missing_core_symbols_are_listed_and_filtered() {
+    use sqlitedb::models::module_code_analysis::ModelAnalysisInfo;
+    use sqlitedb::models::{module, module_model, module_version};
+
+    let (db, mcp) = mcp("mcp-symbols");
+    let ask = |extra: Value| {
+        let mut args = json!({"from_version": "17.0", "to_version": "18.0"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        mcp.find_missing_core_symbols(params(args))
+    };
+    // Odoo isn't at 17.0 in the fixture.
+    let unknown = json_of(ask(json!({})).await);
+    assert_eq!(unknown["analysis_available"], false);
+
+    {
+        let mut conn = sqlitedb::new_write_pool(&db.path).get().unwrap();
+        for (org, repo, name, version_odoo, model, is_new_model) in [
+            ("odoo", "odoo", "sale", 170, "sale.cancel", true),
+            ("odoo", "odoo", "sale", 180, "sale.order", true),
+            ("OCA", "web", "web_widget_demo", 170, "sale.cancel", false),
+        ] {
+            let m = module::add(
+                &mut conn,
+                &module::ManifestInfo {
+                    technical_name: name.to_string(),
+                    source_path: name.to_string(),
+                    name: name.to_string(),
+                    version_odoo,
+                    version_module: "9".to_string(),
+                    installable: true,
+                    git_org: org.to_string(),
+                    git_repo: repo.to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let v = module_version::get_or_create(&mut conn, &m.id, "9").unwrap();
+            let class = ModelAnalysisInfo {
+                model_name: model.to_string(),
+                inherit_from: vec![model.to_string()],
+                is_new_model,
+                ..Default::default()
+            };
+            module_model::replace_for_module(&mut conn, &m.id, &v.id, &[class]).unwrap();
+            module::set_analysis_version(&mut conn, &m.id, 1).unwrap();
+        }
+    }
+    let found = json_of(ask(json!({"technical_name": "web_widget_demo"})).await);
+    assert_eq!(
+        found,
+        json!({
+            "from_version": "17.0",
+            "to_version": "18.0",
+            "analysis_available": true,
+            "symbols": [{
+                "model": "sale.cancel",
+                "method": null,
+                "status": "absent",
+                "core_modules": ["sale"],
+                "modules": [{
+                    "technical_name": "web_widget_demo",
+                    "org_name": "OCA",
+                    "repository": "web",
+                    "methods": [],
+                    "at_target": true,
+                    "depends_on_core": "unknown",
+                }],
+            }],
+        })
+    );
+    for other in [json!({"model": "sale.order"}), json!({"org": "acme"})] {
+        assert_eq!(json_of(ask(other).await)["symbols"], json!([]));
+    }
 }

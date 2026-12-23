@@ -14,7 +14,9 @@
 //! still ported, renamed or in a PR; see `sqlitedb::models::module`), and
 //! PR links resolve through the global pool. Cache keyed on `pool.key()`.
 //! Modules migrated under their own name are counted, never listed:
-//! thousands of rows nobody has to act on.
+//! thousands of rows nobody has to act on. `symbols`: the core models and
+//! public methods the `from` modules build on that Odoo's addons lack at `to`
+//! (`sqlitedb::models::symbol_impact`; absent, not proven to break).
 use crate::utils::pct;
 use oghutils::version::odoo_version_i32_to_string;
 use std::cmp::Reverse;
@@ -33,6 +35,7 @@ use crate::routes::module::pick_compare_versions;
 use crate::utils::get_minijinja_context;
 use crate::workspace::OwnAreaPool;
 
+use sqlitedb::models::symbol_impact::{missing_core_symbols, MissingSymbol};
 use sqlitedb::{models, Pool};
 
 #[derive(Debug, Serialize, Clone)]
@@ -134,6 +137,8 @@ pub struct MigrationData {
     pub modules: Vec<MigrationModule>,
     /// Repositories with modules at `from` or `to`, most pending work first.
     pub repos: Vec<MigrationRepo>,
+    /// `None`: can't be told (backwards, or Odoo's addons not indexed).
+    pub symbols: Option<Vec<MissingSymbol>>,
 }
 
 fn parse_versions(list: Option<&str>) -> HashSet<i32> {
@@ -389,6 +394,7 @@ pub fn compute_migration_data(
         tally: tally.finish(),
         modules,
         repos,
+        symbols: missing_core_symbols(conn, from, to),
     }
 }
 
@@ -451,6 +457,18 @@ pub async fn route(
         })
         .collect();
     let top_dependents = rows.iter().map(|m| m.dependents).max().unwrap_or(0);
+    let symbols: Option<Vec<MissingSymbol>> =
+        data.as_ref().and_then(|d| d.symbols.clone()).map(|all| {
+            all.into_iter()
+                .filter_map(|mut s| {
+                    s.modules.retain(|m| {
+                        repo.as_deref()
+                            .is_none_or(|r| r == format!("{}/{}", m.org_name, m.repository))
+                    });
+                    (!s.modules.is_empty()).then_some(s)
+                })
+                .collect()
+        });
     // The status tabs count within the repository filter, when there is one.
     let scope = data.as_ref().map(|d| {
         d.repos
@@ -467,6 +485,7 @@ pub async fn route(
                 page_name => "migration",
                 d => data,
                 rows => rows,
+                symbols => symbols,
                 scope => scope,
                 top_dependents => top_dependents,
                 status => status,

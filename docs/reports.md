@@ -56,3 +56,9 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
 - **Version comparison**: "Compare" on a module page (or `GET /v1/compare/{module}?from=&to=`, MCP
   `compare_module_versions`) shows what changed between two Odoo versions: manifest, dependencies,
   models/fields/methods, views and HTTP routes.
+- **Missing core symbols**: `/migration` (and MCP `find_missing_core_symbols`) lists the models that
+  modules inherit, and the public methods they redefine, that Odoo's own addons no longer have at the
+  target version. "Missing" is not "breaks": a redefined method may be dead code. Methods inherited
+  from a mixin or the ORM don't count; "no data" means the Odoo module that had it isn't indexed at the
+  target. A module that depends on none of the Odoo modules that had the symbol is flagged (a name
+  match by chance, or a missing `depends`). Private methods, fields and views aren't covered.

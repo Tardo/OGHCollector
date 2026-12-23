@@ -89,6 +89,25 @@
     }
 }
 
+// ---- Missing core symbols ----
+
+.mig-symbols {
+    table-layout: fixed;
+
+    thead th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background-color: var(--bs-body-bg);
+    }
+
+    td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+    th:first-child { width: 36%; }
+    th:nth-child(2) { width: 9rem; }
+    code { overflow-wrap: inherit; }
+    .is-at-target { color: var(--bs-secondary-color); }
+}
+
 // ---- Modules ----
 
 .mig-toolbar {

@@ -374,6 +374,32 @@ pub struct CompareModuleVersionsParams {
     pub repo: Option<String>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct FindMissingCoreSymbolsParams {
+    /// Odoo version the modules are at, e.g. "18.0".
+    pub from_version: String,
+    /// Later Odoo version to migrate to, e.g. "19.0".
+    pub to_version: String,
+    /// Only this Odoo model, e.g. "purchase.order".
+    pub model: Option<String>,
+    /// Only what this module builds on (exact technical name).
+    pub technical_name: Option<String>,
+    /// Restrict the affected modules to a GitHub/GitLab organization name.
+    pub org: Option<String>,
+    /// Restrict the affected modules to a repository name.
+    pub repo: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MissingCoreSymbolsResult {
+    pub from_version: String,
+    pub to_version: String,
+    /// false: Odoo's own addons aren't indexed at one of the versions, so
+    /// the empty list says nothing.
+    pub analysis_available: bool,
+    pub symbols: Vec<models::symbol_impact::MissingSymbol>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleLicensesReview {
     pub odoo_version: String,
@@ -1434,6 +1460,71 @@ impl OghMcp {
     }
 
     #[tool(
+        description = "Which modules build on something Odoo's own addons no longer have at a \
+                        later version: models they inherit that are gone (`method` null, with \
+                        the core `methods` each module redefines) and public methods they \
+                        redefine that are gone, e.g. from 18.0 to 19.0. Filter by `model` for \
+                        the impact of one model, or by `technical_name`/`org`/`repo` for what \
+                        those modules have to review. `status` absent means the symbol isn't in \
+                        the indexed code, NOT that the module is proven to break: inheriting a \
+                        missing model normally prevents loading, but a redefined method may be \
+                        dead code. `no_data` means a core module that had it isn't indexed at \
+                        the target. `at_target`: the module already exists there. \
+                        `depends_on_core` no: it doesn't depend on any of `core_modules`, so \
+                        the name may match by chance or its manifest lacks a dependency \
+                        (unknown: some dependency isn't indexed). Private \
+                        (`_x`) methods, fields and views aren't covered, so an empty answer \
+                        isn't a clean bill; renames aren't suggested."
+    )]
+    async fn find_missing_core_symbols(
+        &self,
+        Parameters(params): Parameters<FindMissingCoreSymbolsParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let (from, to) = (
+            odoo_version(&params.from_version)?,
+            odoo_version(&params.to_version)?,
+        );
+        if from >= to {
+            return Err(McpError::invalid_params(
+                "to_version must be later than from_version".to_string(),
+                None,
+            ));
+        }
+        let pool = self.pool.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            let mut conn = pool
+                .get()
+                .expect("failed to get a DB connection from the pool");
+            let mut found = models::symbol_impact::missing_core_symbols(
+                &mut conn,
+                i32::from(from),
+                i32::from(to),
+            );
+            let is =
+                |filter: &Option<String>, value: &str| filter.as_deref().is_none_or(|f| f == value);
+            for symbol in found.iter_mut().flatten() {
+                symbol.modules.retain(|m| {
+                    is(&params.technical_name, &m.technical_name)
+                        && is(&params.org, &m.org_name)
+                        && is(&params.repo, &m.repository)
+                });
+            }
+            if let Some(symbols) = &mut found {
+                symbols.retain(|s| is(&params.model, &s.model) && !s.modules.is_empty());
+            }
+            found
+        })
+        .await
+        .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        json_result(&MissingCoreSymbolsResult {
+            from_version: odoo_version_u8_to_string(&from),
+            to_version: odoo_version_u8_to_string(&to),
+            analysis_available: found.is_some(),
+            symbols: found.unwrap_or_default(),
+        })
+    }
+
+    #[tool(
         description = "Get the code analysis for one module at one Odoo version: XML views it \
                         defines or inherits, the Odoo models it defines or extends with their \
                         fields and methods (including docstrings and signatures), and every \
@@ -1817,7 +1908,9 @@ impl ServerHandler for OghMcp {
                  methods) on individual modules only when you actually need that detail, since \
                  code analysis in particular can be large. Use list_module_versions to see a \
                  module's recorded version history, compare_module_versions to see what changed \
-                 in a module between two Odoo versions, review_module_licenses before \
+                 in a module between two Odoo versions, find_missing_core_symbols for the core \
+                 models and public methods modules build on that a later version no longer has, \
+                 review_module_licenses before \
                  recommending a set of modules (effective license, proprietary dependencies, \
                  conflicts), and get_committer_activity to check what else a specific person \
                  has committed to, e.g. to gauge whether they're still active. Where enabled, \

@@ -104,6 +104,39 @@
     </div>
 </section>
 
+{% if symbols is not none %}
+<section id="symbols" aria-labelledby="symbols-title">
+    <div class="section-heading">
+        <h2 id="symbols-title">{{ "Core symbols missing in {0}"|t((d.to)) }}</h2>
+    </div>
+    <p class="dash-caption">{{ "Models that modules at {0} inherit, and public methods they redefine, that Odoo's own addons no longer have at {1}. Missing does not mean the module breaks: a redefined method may just be dead code. Private methods, fields and views are not covered."|t((d.from), (d.to)) }}</p>
+    {% if symbols %}
+    <div class="mig-matrix-wrap" tabindex="0" role="region" aria-labelledby="symbols-title">
+        <table class="dash-rank mig-symbols">
+            <thead>
+                <tr>
+                    <th>{{ "Symbol"|t }}</th>
+                    <th class="d-none d-md-table-cell">{{ "Odoo module"|t }}</th>
+                    <th>{{ "Affected modules"|t }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in symbols %}
+                <tr>
+                    <td><code>{{ s.model }}{% if s.method %}.{{ s.method }}(){% endif %}</code> <small class="dash-meta">{% if s.method %}{{ "method"|t }}{% else %}{{ "whole model"|t }}{% endif %}</small>{% if s.status == 'no_data' %} <small class="dash-flag" title="{{ "Its Odoo module isn't indexed at {0}: it may have been removed or not collected"|t((d.to)) }}">{{ "no data"|t }}</small>{% endif %}</td>
+                    <td class="dash-meta d-none d-md-table-cell">{{ s.core_modules | join(', ') }}</td>
+                    <td>{% for m in s.modules %}<a href="/module/{{ m.org_name | urlencode }}/{{ m.technical_name | urlencode }}"{% if m.at_target %} class="is-at-target"{% endif %} title="{{ m.org_name }}/{{ m.repository }}{% if m.methods %} · {{ m.methods | join(', ') }}{% endif %}{% if m.at_target %} · {{ 'already in {0}'|t((d.to)) }}{% endif %}">{{ m.technical_name }}</a>{% if m.at_target %} <small class="dash-meta">({{ "already in {0}"|t((d.to)) }})</small>{% endif %}{% if m.depends_on_core == 'no' %} <small class="dash-flag" title="{{ "It doesn't depend on any Odoo module that had it: same name by chance, or a dependency missing in its manifest"|t }}">({{ "doesn't depend on {0}"|t((s.core_modules | join(', '))) }})</small>{% elif m.depends_on_core == 'unknown' %} <small class="dash-flag" title="{{ "Not found among its dependencies, but some of them aren't indexed"|t }}">({{ "unconfirmed dependency"|t }})</small>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="dash-caption">{{ "None found."|t }}</p>
+    {% endif %}
+</section>
+{% endif %}
+
 <section id="modules" aria-labelledby="modules-title">
     <div class="section-heading">
         <h2 id="modules-title">{{ "Modules"|t }}</h2>
