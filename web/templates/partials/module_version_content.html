@@ -118,7 +118,7 @@
             <ul>
                 {% for s in missing.symbols %}
                 <li><code>{{ s.model }}{% if s.method %}.{{ s.method }}(){% endif %}</code> &mdash; {% if s.method %}{{ "method"|t }}{% else %}{{ "whole model"|t }}{% endif %}, {{ "Odoo module"|t }}: {{ s.core_modules | join(', ') }}{% if s.redefined_methods %} &middot; {{ "redefines"|t }} {% for m in s.redefined_methods %}<code>{{ m }}()</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
-                    {%- if s.status == 'no_data' %} <span class="badge text-bg-warning" title="{{ "Its Odoo module isn't indexed at {0}: it may have been removed or not collected"|t((missing.to_version)) }}">{{ "no data"|t }}</span>{% endif %}
+                    {%- if s.status == 'no_data' %} <span class="badge text-bg-warning" title="{{ "Its Odoo module or the ORM isn't indexed at {0}: it may have been removed or not collected"|t((missing.to_version)) }}">{{ "no data"|t }}</span>{% endif %}
                     {%- if s.depends_on_core == 'no' %} <span class="badge text-bg-warning" title="{{ "It doesn't depend on any Odoo module that had it: same name by chance, or a dependency missing in its manifest"|t }}">{{ "doesn't depend on {0}"|t((s.core_modules | join(', '))) }}</span>
                     {%- elif s.depends_on_core == 'unknown' %} <span class="badge text-bg-warning" title="{{ "Not found among its dependencies, but some of them aren't indexed"|t }}">{{ "unconfirmed dependency"|t }}</span>{% endif %}</li>
                 {% endfor %}

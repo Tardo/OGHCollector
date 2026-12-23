@@ -60,6 +60,7 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
   against the next indexed version) and MCP `find_missing_core_symbols` list the models that
   modules inherit, and the public methods they redefine, that Odoo's own addons no longer have at the
   target version. "Missing" is not "breaks": a redefined method may be dead code. Methods inherited
-  from a mixin or the ORM don't count; "no data" means the Odoo module that had it isn't indexed at the
-  target. A module that depends on none of the Odoo modules that had the symbol is flagged (a name
+  from a mixin or the ORM don't count; "no data" means the Odoo module that had it, or the ORM,
+  isn't indexed at the target. The ORM's methods are read from odoo/odoo in every collector job, so a
+  new Odoo version needs no manual update. A module that depends on none of the Odoo modules that had the symbol is flagged (a name
   match by chance, or a missing `depends`). Private methods, fields and views aren't covered.

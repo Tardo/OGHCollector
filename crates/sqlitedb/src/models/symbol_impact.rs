@@ -6,9 +6,10 @@
 //!
 //! "Absent" is what the stored data shows, not that the module breaks: a missing `_inherit` target
 //! normally stops it from loading, but a redefined method nobody calls any more may be just dead
-//! code. A method still inherited (a mixin, `base`, or the ORM: `ORM_METHODS`) isn't absent. When
+//! code. A method still inherited (a mixin, `base`, or the ORM: `orm_method`) isn't absent. When
 //! the core module that had the symbol isn't indexed at the target, not even under the name
-//! OpenUpgrade gives it, the answer is `no_data`. A module that doesn't depend on any core module that
+//! OpenUpgrade gives it, the answer is `no_data`; so is a method's while the target's ORM hasn't been
+//! collected. A module that doesn't depend on any core module that
 //! had the symbol is listed too, but told apart (`depends_on_core`): a mere name match, or a missing
 //! `depends`. Private methods aren't collected, so not covered.
 //!
@@ -19,165 +20,9 @@ use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Bool, Integer, Nullable, Text};
 use serde::Serialize;
 
-use super::{module, openupgrade_rename};
+use super::{module, openupgrade_rename, orm_method};
 
 const CORE_ORG: &str = "odoo";
-
-/// Public methods of `BaseModel` (`odoo/orm/models.py`, before 19.0 `odoo/models.py`), as (first
-/// version, last version, names). They live outside the addons, so the collector never sees them.
-// shortcut: read from Odoo's source up to 20.0, extend it when the ORM of a newer version drops any.
-const ORM_METHODS: &[(i32, i32, &[&str])] = &[
-    (
-        0,
-        i32::MAX,
-        &[
-            "browse",
-            "copy",
-            "copy_data",
-            "create",
-            "default_get",
-            "ensure_one",
-            "exists",
-            "export_data",
-            "fields_get",
-            "filtered",
-            "get_external_id",
-            "get_metadata",
-            "ids",
-            "is_transient",
-            "load",
-            "mapped",
-            "modified",
-            "name_create",
-            "name_search",
-            "new",
-            "onchange",
-            "read",
-            "read_group",
-            "search",
-            "search_count",
-            "search_read",
-            "sorted",
-            "sudo",
-            "unlink",
-            "update",
-            "with_context",
-            "with_env",
-            "write",
-        ],
-    ),
-    (0, 80, &["log", "read_string", "write_string"]),
-    (
-        0,
-        90,
-        &["check_recursion", "distinct_field_get", "import_data"],
-    ),
-    (
-        0,
-        100,
-        &[
-            "create_workflow",
-            "delete_workflow",
-            "print_report",
-            "redirect_workflow",
-            "signal_workflow",
-            "step_workflow",
-        ],
-    ),
-    (0, 130, &["resolve_2many_commands"]),
-    (
-        0,
-        140,
-        &[
-            "compute_concurrency_field",
-            "compute_concurrency_field_with_access",
-        ],
-    ),
-    (
-        0,
-        150,
-        &[
-            "fields_view_get",
-            "get_access_action",
-            "get_empty_list_help",
-            "get_formview_action",
-            "get_formview_id",
-            "view_header_get",
-            "view_init",
-        ],
-    ),
-    (
-        0,
-        160,
-        &[
-            "fields_get_keys",
-            "invalidate_cache",
-            "recompute",
-            "refresh",
-        ],
-    ),
-    (0, 170, &["name_get", "user_has_groups"]),
-    (0, 180, &["clear_caches"]),
-    (
-        0,
-        190,
-        &[
-            "check_access_rights",
-            "check_access_rule",
-            "check_field_access_rights",
-            "copy_translations",
-        ],
-    ),
-    (90, 190, &["toggle_active"]),
-    (100, i32::MAX, &["concat", "init", "union", "with_prefetch"]),
-    (100, 150, &["load_views"]),
-    (
-        130,
-        i32::MAX,
-        &[
-            "action_archive",
-            "action_unarchive",
-            "filtered_domain",
-            "get_base_url",
-            "with_user",
-        ],
-    ),
-    (130, 160, &["flush"]),
-    (140, i32::MAX, &["with_company"]),
-    (
-        160,
-        i32::MAX,
-        &[
-            "flush_model",
-            "flush_recordset",
-            "get_field_translations",
-            "invalidate_model",
-            "invalidate_recordset",
-            "update_field_translations",
-        ],
-    ),
-    (160, 160, &["get_xml_id"]),
-    (
-        170,
-        i32::MAX,
-        &[
-            "fetch",
-            "get_property_definition",
-            "grouped",
-            "search_fetch",
-        ],
-    ),
-    (170, 170, &["copy_multi"]),
-    (180, i32::MAX, &["check_access", "has_access"]),
-    (190, i32::MAX, &["lock_for_update", "try_lock_for_update"]),
-    (200, i32::MAX, &["check_field_access", "has_field_access"]),
-];
-
-fn is_orm_method(name: &str, version_odoo: i32) -> bool {
-    ORM_METHODS.iter().any(|(first, last, names)| {
-        (*first..=*last).contains(&version_odoo) && names.contains(&name)
-    })
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AffectedModule {
@@ -198,7 +43,8 @@ pub struct MissingSymbol {
     pub model: String,
     /// `None`: the whole model is missing.
     pub method: Option<String>,
-    /// `absent` | `no_data` (a core module that had it isn't indexed at the target).
+    /// `absent` | `no_data` (a core module that had it, or for a method the ORM, isn't
+    /// indexed at the target).
     pub status: &'static str,
     /// Odoo's modules that had it at the base version.
     pub core_modules: Vec<String>,
@@ -426,6 +272,7 @@ pub fn missing_core_symbols(
     if old.0.is_empty() || new.0.is_empty() {
         return None;
     }
+    let orm_at_to = orm_method::names(conn, to);
     let core_at_to: HashSet<String> = diesel::sql_query(
         "SELECT m.technical_name FROM main.module AS m \
          INNER JOIN main.gh_repository AS repo ON repo.id = m.gh_repository_id \
@@ -493,7 +340,7 @@ pub fn missing_core_symbols(
                 continue;
             }
             for (method, defined_by) in redefined {
-                if is_orm_method(method, to) || !new.method_modules(model, method).is_empty() {
+                if orm_at_to.contains(method) || !new.method_modules(model, method).is_empty() {
                     continue;
                 }
                 found
@@ -509,12 +356,14 @@ pub fn missing_core_symbols(
     let mut symbols: Vec<MissingSymbol> = found
         .into_iter()
         .map(|((model, method), (core_modules, users))| MissingSymbol {
-            model,
-            method,
-            status: match core_modules.iter().all(indexed) {
+            status: match core_modules.iter().all(indexed)
+                && (method.is_none() || !orm_at_to.is_empty())
+            {
                 true => "absent",
                 false => "no_data",
             },
+            model,
+            method,
             modules: users
                 .into_iter()
                 .map(
@@ -665,6 +514,8 @@ mod tests {
         );
         let renames = [("hr_contract".to_string(), "hr".to_string(), true)];
         openupgrade_rename::replace_for_version(conn, 190, &renames).unwrap();
+        let orm = ["init", "toggle_active", "write"].map(str::to_string);
+        orm_method::replace_for_version(conn, 190, &orm).unwrap();
 
         // Its older snapshot redefined something else: only the current one counts.
         add(
@@ -758,8 +609,14 @@ mod tests {
         );
         assert_eq!(found, expected);
 
-        // `toggle_active` left the ORM in 20.0; no Odoo there, no answer.
-        assert!(is_orm_method("toggle_active", 190) && !is_orm_method("toggle_active", 200));
+        // The ORM not collected at the target: its methods can't be told from gone ones.
+        orm_method::replace_for_version(conn, 190, &[]).unwrap();
+        for s in missing_core_symbols(conn, 180, 190).unwrap() {
+            let known = s.model == "hr.contract";
+            assert_eq!(s.status, if known { "absent" } else { "no_data" }, "{s:?}");
+        }
+
+        // No Odoo there, no answer.
         assert!(missing_core_symbols(conn, 180, 200).is_none());
         assert!(missing_core_symbols(conn, 190, 180).is_none());
     }

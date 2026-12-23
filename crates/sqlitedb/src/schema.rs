@@ -331,6 +331,13 @@ diesel::table! {
 }
 
 diesel::table! {
+    orm_method (version_odoo, name) {
+        version_odoo -> Integer,
+        name -> Text,
+    }
+}
+
+diesel::table! {
     pull_request (id) {
         id -> BigInt,
         name -> Text,
@@ -441,6 +448,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     module_view,
     oca_must_have,
     openupgrade_rename,
+    orm_method,
     pull_request,
     pull_request_history,
     pull_request_module,

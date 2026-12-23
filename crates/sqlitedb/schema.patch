@@ -59,7 +59,7 @@ diff --git a/schema.rs b/schema.rs
  
  diesel::table! {
      doodba_project (gh_repository_id, version_odoo) {
-@@ -73,20 +73,20 @@ diesel::table! {
+@@ -77,20 +77,20 @@
          technical_name -> Text,
      }
  }
@@ -82,7 +82,7 @@ diff --git a/schema.rs b/schema.rs
          update_date -> Text,
          url -> Nullable<Text>,
      }
-@@ -98,20 +98,20 @@ diesel::table! {
+@@ -102,20 +102,20 @@
          workspace -> Text,
      }
  }
@@ -105,7 +105,7 @@ diff --git a/schema.rs b/schema.rs
          version_module -> Text,
          description -> Nullable<Text>,
          website -> Nullable<Text>,
-@@ -120,13 +120,13 @@ diesel::table! {
+@@ -124,13 +124,13 @@
          auto_install -> Bool,
          application -> Bool,
          installable -> Bool,
@@ -120,7 +120,7 @@ diff --git a/schema.rs b/schema.rs
          last_commit_date -> Text,
          last_commit_partof -> Nullable<Text>,
          installation -> Nullable<Text>,
-@@ -136,43 +136,43 @@ diesel::table! {
+@@ -140,43 +140,43 @@
          analysis_version -> Integer,
      }
  }
@@ -168,7 +168,7 @@ diff --git a/schema.rs b/schema.rs
          routes -> Text,
          auth -> Nullable<Text>,
          http_type -> Text,
-@@ -185,32 +185,32 @@ diesel::table! {
+@@ -189,32 +189,32 @@
          module_version_id -> BigInt,
      }
  }
@@ -204,7 +204,7 @@ diff --git a/schema.rs b/schema.rs
          message -> Text,
          context -> Nullable<Text>,
          module_version_id -> BigInt,
-@@ -218,13 +218,13 @@ diesel::table! {
+@@ -222,13 +222,13 @@
          line -> Nullable<Integer>,
      }
  }
@@ -219,7 +219,7 @@ diff --git a/schema.rs b/schema.rs
          inherit_from -> Nullable<Text>,
          is_new_model -> Bool,
          docstring -> Nullable<Text>,
-@@ -232,47 +232,47 @@ diesel::table! {
+@@ -236,47 +236,47 @@
          module_version_id -> BigInt,
      }
  }
@@ -271,7 +271,7 @@ diff --git a/schema.rs b/schema.rs
          message -> Text,
          xml_id -> Nullable<Text>,
          module_version_id -> BigInt,
-@@ -280,23 +280,23 @@ diesel::table! {
+@@ -284,23 +284,23 @@
          line -> Nullable<Integer>,
      }
  }
@@ -297,8 +297,8 @@ diff --git a/schema.rs b/schema.rs
          model -> Nullable<Text>,
          inherit_xml_id -> Nullable<Text>,
          view_type -> Nullable<Text>,
-@@ -312,16 +312,16 @@ diesel::table! {
-         merged -> Bool,
+@@ -336,16 +336,16 @@
+         name -> Text,
      }
  }
  
@@ -316,7 +316,7 @@ diff --git a/schema.rs b/schema.rs
          last_message_at -> Nullable<Text>,
          head_sha -> Nullable<Text>,
          author -> Nullable<Text>,
-@@ -331,53 +331,53 @@ diesel::table! {
+@@ -355,53 +355,53 @@
          analysis_version -> Integer,
      }
  }

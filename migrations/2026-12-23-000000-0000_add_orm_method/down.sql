@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS orm_method;

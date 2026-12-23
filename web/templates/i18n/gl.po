@@ -2538,8 +2538,8 @@ msgstr "método"
 msgid "whole model"
 msgstr "modelo enteiro"
 
-msgid "Its Odoo module isn't indexed at {0}: it may have been removed or not collected"
-msgstr "O seu módulo de Odoo non está indexado en {0}: pode terse eliminado ou non terse recollido"
+msgid "Its Odoo module or the ORM isn't indexed at {0}: it may have been removed or not collected"
+msgstr "O seu módulo de Odoo ou o ORM non está indexado en {0}: pode terse eliminado ou non terse recollido"
 
 msgid "no data"
 msgstr "sen datos"

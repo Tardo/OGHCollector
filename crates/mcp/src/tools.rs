@@ -1468,8 +1468,8 @@ impl OghMcp {
                         those modules have to review. `status` absent means the symbol isn't in \
                         the indexed code, NOT that the module is proven to break: inheriting a \
                         missing model normally prevents loading, but a redefined method may be \
-                        dead code. `no_data` means a core module that had it isn't indexed at \
-                        the target. `at_target`: the module already exists there. \
+                        dead code. `no_data` means a core module that had it (or, for a \
+                        method, the ORM) isn't indexed at the target. `at_target`: the module already exists there. \
                         `depends_on_core` no: it doesn't depend on any of `core_modules`, so \
                         the name may match by chance or its manifest lacks a dependency \
                         (unknown: some dependency isn't indexed). Private \

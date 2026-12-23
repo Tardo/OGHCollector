@@ -130,7 +130,7 @@ pub struct ModuleMigrationConsiderationResponse {
 pub struct ModuleMissingSymbolResponse {
     pub model: String,
     pub method: Option<String>,
-    /// "absent" / "no_data" (the Odoo module that had it isn't indexed there).
+    /// "absent" / "no_data" (the Odoo module that had it, or the ORM, isn't indexed there).
     pub status: String,
     pub core_modules: Vec<String>,
     pub redefined_methods: Vec<String>,

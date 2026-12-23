@@ -35,6 +35,7 @@ mod listen;
 mod migration;
 mod must_have;
 mod openupgrade;
+mod orm;
 mod project_workflow;
 mod pull_requests;
 mod pypi;
@@ -616,6 +617,7 @@ async fn main() {
     )
     .await;
 
+    orm::sync(&mut conn, &repo_infos, *odoo_ver);
     openupgrade::sync(&mut conn, *odoo_ver).await;
     if config::oca_must_have(config_path()) {
         must_have::sync(&mut conn).await;
