@@ -419,6 +419,18 @@ curl -s -H "Authorization: Basic $(printf '%s' 'user:password' | base64)" '{{ RE
         \"file\": string|null,
         \"line\": number|null
     }],
+    \"missing_core_symbols\": null|{
+        \"to_version\": string,
+        \"at_target\": boolean,
+        \"symbols\": Array[{
+            \"model\": string,
+            \"method\": string|null,
+            \"status\": \"absent\"|\"no_data\",
+            \"core_modules\": Array[string],
+            \"redefined_methods\": Array[string],
+            \"depends_on_core\": \"yes\"|\"no\"|\"unknown\"
+        }]
+    },
     \"required_by\": Array[{
         \"technical_name\": string,
         \"name\": string,

@@ -216,6 +216,12 @@
             real table (warning: its schema is never upgraded by Odoo) or a SQL view (info). Version changes that
             break or silently disable code are warnings; deprecations and renames with a working alias are informational.
         </p>
+        <p class="mt-3 mb-0">
+            <strong>Missing core symbols</strong> are the models a module inherits, and the public methods it redefines,
+            that Odoo's own addons no longer have at a later version. Methods still inherited from a mixin or the ORM
+            don't count. It says the symbol is gone, not that the module breaks. Private methods, fields and views
+            aren't covered.
+        </p>
     </div>
 </section>
 

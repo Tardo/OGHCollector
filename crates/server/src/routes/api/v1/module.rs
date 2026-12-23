@@ -15,18 +15,25 @@
 //! against whether 16.0/17.0 modules were later migrated (see the comment on `module_health`).
 //! Factors without data are `null` and left out of the denominator; a grave finding caps the grade
 //! at "fair".
+//!
+//! `missing_core_symbols`: what this module builds on that Odoo's addons lack at the next indexed
+//! version (`sqlitedb::models::symbol_impact`, as `/migration`), for its current snapshot only.
 use array_tool::vec::Uniq;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use actix_web::{get, web, Error as AWError, HttpResponse};
+use cached::{proc_macro::cached, stores::TimedSizedCache};
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 
 use diesel::sqlite::SqliteConnection;
 use oghutils::license::LicenseReport;
 use oghutils::version::odoo_version_i32_to_string;
+use sqlitedb::models::symbol_impact::{missing_core_symbols, MissingSymbol};
 use sqlitedb::{models, Pool};
 
+use crate::config::SERVER_CONFIG;
 use crate::utils::normalize_python_dep;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -114,6 +121,29 @@ pub struct ModuleMigrationConsiderationResponse {
     pub context: Option<String>,
     pub file: Option<String>,
     pub line: Option<i32>,
+}
+
+/// A core model it inherits (`method` null, `redefined_methods` = the core methods of it that it
+/// redefines) or a public core method it redefines, gone at `to_version`: missing, not proven to
+/// break.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ModuleMissingSymbolResponse {
+    pub model: String,
+    pub method: Option<String>,
+    /// "absent" / "no_data" (the Odoo module that had it isn't indexed there).
+    pub status: String,
+    pub core_modules: Vec<String>,
+    pub redefined_methods: Vec<String>,
+    /// "yes" / "no" / "unknown": it depends on one of `core_modules`.
+    pub depends_on_core: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ModuleMissingSymbolsResponse {
+    pub to_version: String,
+    /// The module exists there too.
+    pub at_target: bool,
+    pub symbols: Vec<ModuleMissingSymbolResponse>,
 }
 
 // One part of `ModuleHealth`, worth `HEALTH_FACTOR_MAX` points; `points` is
@@ -270,6 +300,9 @@ pub struct ModuleFullInfoResponse {
     pub security_warning_count: usize,
     pub security_minor: Vec<ModuleSecurityWarningResponse>,
     pub migration_considerations: Vec<ModuleMigrationConsiderationResponse>,
+    /// Against the next indexed Odoo version. `None`: can't be told (no later version, Odoo's
+    /// addons not indexed, not installable or not the module's current version).
+    pub missing_core_symbols: Option<ModuleMissingSymbolsResponse>,
     /// Modules (same Odoo version, any repository) that declare this module
     /// as an Odoo dependency.
     pub required_by: Vec<models::module::ModuleCriteriaInfo>,
@@ -401,6 +434,72 @@ fn get_module_migration_considerations(
         .collect()
 }
 
+/// Every module's, so one page doesn't compute what the next ones need too. Always over the
+/// unfiltered pool: that's what module pages and `/v1/module` read.
+#[cached(
+    ty = "TimedSizedCache<(i32, i32), Option<Arc<Vec<MissingSymbol>>>>",
+    key = "(i32, i32)",
+    create = r#"
+        {
+            let ttl_secs = *SERVER_CONFIG.get_cache_ttl();
+            TimedSizedCache::with_size_and_lifespan_and_refresh(32, std::time::Duration::from_secs(ttl_secs), false)
+        }
+    "#,
+    convert = r#"{ (from, to) }"#
+)]
+fn all_missing_core_symbols(
+    conn: &mut SqliteConnection,
+    from: i32,
+    to: i32,
+) -> Option<Arc<Vec<MissingSymbol>>> {
+    missing_core_symbols(conn, from, to).map(Arc::new)
+}
+
+fn get_module_missing_symbols(
+    conn: &mut SqliteConnection,
+    module: &models::module::Model,
+    org: &str,
+    repo: &str,
+) -> Option<ModuleMissingSymbolsResponse> {
+    if !module.installable {
+        return None;
+    }
+    let to = models::module::get_odoo_versions(conn)
+        .into_iter()
+        .filter(|v| *v > module.version_odoo)
+        .min()?;
+    let all = all_missing_core_symbols(conn, module.version_odoo, to)?;
+    let symbols = all
+        .iter()
+        .filter_map(|s| {
+            let own = s.modules.iter().find(|m| {
+                m.technical_name == module.technical_name
+                    && m.org_name == org
+                    && m.repository == repo
+            })?;
+            Some(ModuleMissingSymbolResponse {
+                model: s.model.clone(),
+                method: s.method.clone(),
+                status: s.status.to_string(),
+                core_modules: s.core_modules.clone(),
+                redefined_methods: own.methods.clone(),
+                depends_on_core: own.depends_on_core.to_string(),
+            })
+        })
+        .collect();
+    Some(ModuleMissingSymbolsResponse {
+        to_version: odoo_version_i32_to_string(to),
+        at_target: models::module::get_by_technical_name_odoo_version(
+            conn,
+            std::slice::from_ref(&module.technical_name),
+            &(to as u8),
+        )
+        .iter()
+        .any(|m| m.installable),
+        symbols,
+    })
+}
+
 fn get_module_models(
     conn: &mut SqliteConnection,
     module_version_id: &i64,
@@ -514,6 +613,10 @@ pub fn process_modules_db(
                         .unwrap_or_else(|| module.version_module.clone()),
                 ),
             };
+        let missing_core_symbols = match version == module.version_module {
+            true => get_module_missing_symbols(conn, module, &org.name, &repo.name),
+            false => None,
+        };
         let activity = models::module_committer_period::get_human_activity(conn, &module.id);
         let now = chrono::Utc::now();
         let months_idle = (activity.rows > 0).then(|| {
@@ -569,6 +672,7 @@ pub fn process_modules_db(
             security_warning_count: security_minor.len(),
             security_minor,
             migration_considerations,
+            missing_core_symbols,
             required_by,
             glue_modules,
             license_review,
@@ -836,5 +940,73 @@ mod tests {
         assert_eq!((h.score, h.grade.as_str()), (85, "fair"));
         let h = module_health(Some((3, 4)), Some(None), 0, 1, "18.0");
         assert_eq!((h.score, h.grade.as_str()), (10, "poor"));
+    }
+}
+
+#[cfg(test)]
+mod missing_symbols_tests {
+    use super::*;
+    use sqlitedb::models::module_code_analysis::ModelAnalysisInfo;
+    use sqlitedb::models::{module, module_model, module_version};
+
+    // 12.0 -> 13.0, a pair no other test asks for: the cache is process-wide.
+    #[test]
+    fn a_module_lists_only_its_own_missing_symbols() {
+        let (db, pool) = sqlitedb::fixture::demo("module-missing-symbols");
+        let mut write = sqlitedb::new_write_pool(&db.path).get().unwrap();
+        for (org, repo, name, version_odoo, model, is_new_model) in [
+            ("odoo", "odoo", "sale", 120, "sale.cancel", true),
+            ("odoo", "odoo", "sale", 130, "sale.order", true),
+            ("OCA", "web", "sale_x", 120, "sale.cancel", false),
+            ("OCA", "web", "sale_x", 130, "sale.order", false),
+            ("OCA", "web", "sale_clean", 120, "sale.x", true),
+        ] {
+            let m = module::add(
+                &mut write,
+                &module::ManifestInfo {
+                    technical_name: name.to_string(),
+                    source_path: name.to_string(),
+                    name: name.to_string(),
+                    version_odoo,
+                    version_module: "1".to_string(),
+                    installable: true,
+                    git_org: org.to_string(),
+                    git_repo: repo.to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let v = module_version::get_or_create(&mut write, &m.id, "1").unwrap();
+            let class = ModelAnalysisInfo {
+                model_name: model.to_string(),
+                inherit_from: vec![model.to_string()],
+                is_new_model,
+                ..Default::default()
+            };
+            module_model::replace_for_module(&mut write, &m.id, &v.id, &[class]).unwrap();
+            module::set_analysis_version(&mut write, &m.id, 1).unwrap();
+        }
+        let mut conn = pool.get().unwrap();
+        let mut ask = |name: &str, version_odoo: u8, version: Option<&str>| {
+            let rows = module::get_by_technical_name_odoo_version(
+                &mut conn,
+                &[name.to_string()],
+                &version_odoo,
+            );
+            let info = process_modules_db(&mut conn, &rows, version).remove(0);
+            info.missing_core_symbols
+        };
+        let found = ask("sale_x", 120, None).unwrap();
+        assert_eq!((found.to_version.as_str(), found.at_target), ("13.0", true));
+        let symbols: Vec<_> = found
+            .symbols
+            .iter()
+            .map(|s| (s.model.as_str(), s.method.as_deref(), s.status.as_str()))
+            .collect();
+        assert_eq!(symbols, [("sale.cancel", None, "absent")]);
+        assert!(ask("sale_clean", 120, None).unwrap().symbols.is_empty());
+        // Another snapshot than the analyzed one, and no later version.
+        assert!(ask("sale_x", 120, Some("0")).is_none());
+        assert!(ask("sale_demo", 180, None).is_none());
     }
 }

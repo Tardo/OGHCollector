@@ -2561,3 +2561,15 @@ msgstr "Non aparece entre as súas dependencias, pero algunhas non están indexa
 
 msgid "unconfirmed dependency"
 msgstr "dependencia sen confirmar"
+
+msgid "redefines"
+msgstr "redefine"
+
+msgid "The module is already in {0}, where this is probably solved."
+msgstr "O módulo xa está en {0}, onde probablemente isto xa estea resolto."
+
+msgid "Missing does not mean the module breaks: a redefined method may just be dead code. Private methods, fields and views are not covered."
+msgstr "Que falte non significa que o módulo rompa: un método redefinido pode ser só código morto. Non cobre métodos privados, campos nin vistas."
+
+msgid "All modules, {0} → {1}"
+msgstr "Todos os módulos, {0} → {1}"

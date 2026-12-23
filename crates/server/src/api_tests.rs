@@ -103,6 +103,7 @@ async fn the_api_answers_from_the_db() {
             "license_review",
             "maintainers",
             "migration_considerations",
+            "missing_core_symbols",
             "models",
             "name",
             "odoo_version",
