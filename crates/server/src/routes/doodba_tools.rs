@@ -2,6 +2,7 @@
 use actix_multipart::form::{text::Text, MultipartForm};
 use actix_web::{get, post, web, Error as AWError, HttpRequest, HttpResponse, Responder, Result};
 use array_tool::vec::Uniq;
+use cached::{proc_macro::cached, stores::TimedSizedCache};
 use diesel::sqlite::SqliteConnection;
 use minijinja::context;
 use oghutils::license::LicenseReport;
@@ -10,6 +11,7 @@ use oghutils::version::{odoo_version_string_to_u8, odoo_version_u8_to_string};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
+use sqlitedb::models::port_effort;
 use sqlitedb::{models, Pool};
 
 use crate::config::SERVER_CONFIG;
@@ -418,6 +420,35 @@ pub struct MigrationPlanStepResponse {
     // no PR/MR, in any version) - reported separately from `missing` since we
     // genuinely don't know whether they exist for this version or not.
     pub unknown: Vec<String>,
+    // Odoo's own modules that are gone at this version: nobody ports those.
+    pub core_removed: Vec<String>,
+    // Size of porting each of `missing`: only at the last step, where the
+    // work is done (every step's would count the same port again).
+    pub effort: Option<Vec<port_effort::PortEffort>>,
+}
+
+/// Loads two whole versions of Odoo, and the plan is open to anyone.
+#[cached(
+    ty = "TimedSizedCache<(i32, i32), Option<port_effort::CoreImpacts>>",
+    key = "(i32, i32)",
+    create = r#"
+        {
+            let ttl_secs = *SERVER_CONFIG.get_cache_ttl();
+            TimedSizedCache::with_size_and_lifespan_and_refresh(64, std::time::Duration::from_secs(ttl_secs), false)
+        }
+    "#,
+    convert = r#"{ (from, to) }"#
+)]
+fn core_impacts(
+    conn: &mut SqliteConnection,
+    from: i32,
+    to: i32,
+) -> Option<port_effort::CoreImpacts> {
+    port_effort::core_impacts(conn, from, to)
+}
+
+fn is_core(organization: &str, repository: &str) -> bool {
+    organization == "odoo" && repository == "odoo"
 }
 
 #[get("/doodba/migration")]
@@ -490,7 +521,8 @@ pub(crate) fn get_pending_modules(
 /// into that step's `addons.yaml`; only the originally requested modules can
 /// end up `pending`/`missing`/`unknown`. A requested module with no row at a
 /// step that OpenUpgrade renamed/merged after `from_version` is planned under
-/// its new name there (`renamed` says so).
+/// its new name there (`renamed` says so). Odoo's own modules are never planned
+/// (`core_removed` lists the ones gone).
 fn get_migration_plan(
     conn: &mut SqliteConnection,
     mods: &[Text<String>],
@@ -508,6 +540,7 @@ fn get_migration_plan(
         .filter(|v| *v >= from_ver && to_ver.is_none_or(|to| *v <= to))
         .collect();
     steps.sort_unstable();
+    let last_step = steps.last().copied();
 
     // "Registered" = the system has seen this technical_name somewhere before
     // (merged in any version, or PR'd for any version) - regardless of the
@@ -606,7 +639,7 @@ fn get_migration_plan(
                 }
             }
 
-            let merged =
+            let mut merged =
                 models::module::get_module_repository(conn, &version_u8, &expanded_modules);
             let merged_names: HashSet<&str> =
                 merged.iter().map(|m| m.technical_name.as_str()).collect();
@@ -660,6 +693,37 @@ fn get_migration_plan(
                 }
             }
 
+            // A list of installed modules has Odoo's own too: not addons.yaml's.
+            merged.retain(|m| !is_core(&m.organization, &m.repository_name));
+            let (core, mut missing): (Vec<_>, Vec<_>) = missing
+                .into_iter()
+                .partition(|m| is_core(&m.organization, &m.repository_name));
+            let core = core.into_iter().map(|m| m.technical_name);
+            let mut core_removed = Vec::new();
+            // Without Odoo collected at this version nothing tells they're gone.
+            if models::module::get_module_repository(conn, &version_u8, &["base".to_string()])
+                .is_empty()
+            {
+                unknown.extend(core);
+            } else {
+                core_removed.extend(core);
+            }
+            missing.sort_by(|a, b| a.technical_name.cmp(&b.technical_name));
+
+            let effort = (Some(version_odoo) == last_step && version_odoo > from_ver).then(|| {
+                let names: Vec<(String, String)> = missing
+                    .iter()
+                    .map(|m| {
+                        let old = renamed.iter().find(|r| r.into == m.technical_name);
+                        let old = old.map_or(&m.technical_name, |r| &r.technical_name);
+                        (m.technical_name.clone(), old.clone())
+                    })
+                    .collect();
+                port_effort::estimate(conn, &names, version_odoo, |conn, from| {
+                    core_impacts(conn, from, version_odoo)
+                })
+            });
+
             let repo_urls = merged
                 .iter()
                 .map(|m| (&m.organization, &m.repository_name))
@@ -689,6 +753,8 @@ fn get_migration_plan(
                 missing,
                 repo_urls,
                 unknown,
+                core_removed,
+                effort,
             }
         })
         .collect()
@@ -944,6 +1010,44 @@ mod tests {
             step.pending[0].url,
             "https://git.acme.io/oca/repoC/-/merge_requests/123"
         );
+    }
+
+    // A pasted list of installed modules has Odoo's own: never in addons.yaml,
+    // nor sized as a port when gone. Only the last step is sized.
+    #[test]
+    fn test_migration_plan_tells_core_apart_and_sizes_the_last_step() {
+        let mut conn = setup_db();
+        for version in [160, 170, 180] {
+            make_module(&mut conn, "base", "odoo", "odoo", version);
+        }
+        make_module(&mut conn, "core_gone", "odoo", "odoo", 160);
+        make_module(&mut conn, "addon", "OCA", "repoA", 160);
+
+        let modules: Vec<_> = ["base", "core_gone", "addon"]
+            .map(|n| Text(n.to_string()))
+            .into();
+        let steps = get_migration_plan(&mut conn, &modules, "16.0", Some("18.0"));
+        assert_eq!(steps.len(), 3);
+        assert!(steps
+            .iter()
+            .all(|s| s.merged.iter().all(|m| m.organization != "odoo")));
+        assert!(steps[0].effort.is_none() && steps[1].effort.is_none());
+        assert_eq!(steps[2].core_removed, ["core_gone"]);
+        assert_eq!(steps[2].missing.len(), 1);
+        let effort = steps[2].effort.as_ref().unwrap();
+        assert_eq!(effort.len(), 1);
+        assert_eq!(effort[0].technical_name, "addon");
+        assert_eq!(effort[0].no_size, Some("not_analyzed"));
+
+        // Not a jump: nothing to size.
+        let steps = get_migration_plan(&mut conn, &modules, "18.0", Some("18.0"));
+        assert!(steps[0].effort.is_none());
+
+        // Odoo not collected there: can't tell its modules are gone.
+        make_module(&mut conn, "other", "OCA", "repoA", 190);
+        let steps = get_migration_plan(&mut conn, &modules, "18.0", Some("19.0"));
+        assert!(steps[1].core_removed.is_empty());
+        assert_eq!(steps[1].unknown, ["base", "core_gone"]);
     }
 
     // Proves dependencies are re-resolved fresh per step, not accumulated

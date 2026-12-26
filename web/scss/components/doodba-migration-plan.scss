@@ -37,6 +37,34 @@
         }
     }
 
+    .migration-effort-tally {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25em 1.5em;
+    }
+
+    .migration-effort {
+        width: 100%;
+        margin-top: 0.75em;
+        border-collapse: collapse;
+
+        th,
+        td {
+            padding: 0.3em 0.75em 0.3em 0;
+            text-align: left;
+            vertical-align: top;
+            border-bottom: 1px solid var(--bs-border-color-translucent);
+        }
+
+        td {
+            overflow-wrap: anywhere;
+        }
+
+        a {
+            color: var(--ommd-accent);
+        }
+    }
+
     .migration-step-pending {
         margin-top: 0.5em;
         color: #e0a02e;
@@ -50,5 +78,20 @@
     .migration-step-unknown {
         margin-top: 0.5em;
         color: #8a8f9e;
+    }
+}
+
+#doodba_migration_plan_paste {
+    margin-top: 1rem;
+
+    label {
+        display: block;
+        margin-bottom: 0.35rem;
+    }
+
+    button {
+        margin-top: 0.5rem;
+        color: inherit;
+        font: inherit;
     }
 }

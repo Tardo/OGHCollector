@@ -795,6 +795,7 @@ msgstr "Modelos"
 msgid "Models touched"
 msgstr "Modelos tocados"
 
+#: web/js
 msgid "Module"
 msgstr "Módulo"
 
@@ -2591,3 +2592,108 @@ msgstr "Que falte no significa que el módulo se rompa: un método redefinido pu
 
 msgid "All modules, {0} → {1}"
 msgstr "Todos los módulos, {0} → {1}"
+
+#: web/js
+msgid "Could not plan that list. Check its content and try again."
+msgstr "No se pudo planificar esa lista. Revisa su contenido e inténtalo de nuevo."
+
+#: web/js
+msgid "no older version collected"
+msgstr "sin versión anterior recopilada"
+
+#: web/js
+msgid "its code is not analyzed"
+msgstr "su código no está analizado"
+
+#: web/js
+msgid "no fields, methods or views to measure"
+msgstr "sin campos, métodos ni vistas que medir"
+
+#: web/js
+msgid "fields, methods and views: {0}"
+msgstr "campos, métodos y vistas: {0}"
+
+#: web/js
+msgid "breaking API changes: {0}"
+msgstr "cambios de API incompatibles: {0}"
+
+#: web/js
+msgid "models gone from Odoo: {0}"
+msgstr "modelos que ya no están en Odoo: {0}"
+
+#: web/js
+msgid "redefined methods gone from Odoo: {0}"
+msgstr "métodos redefinidos que ya no están en Odoo: {0}"
+
+#: web/js
+msgid "missing Odoo symbols not checked"
+msgstr "símbolos ausentes de Odoo sin comprobar"
+
+#: web/js
+msgid "may have JavaScript, not measured"
+msgstr "puede tener JavaScript, no medido"
+
+#: web/js
+msgid "Work left to reach {0}"
+msgstr "Trabajo pendiente para llegar a {0}"
+
+#: web/js
+msgid "Ready, with dependencies"
+msgstr "Listos, con dependencias"
+
+#: web/js
+msgid "In an open PR/MR"
+msgstr "En un PR/MR abierto"
+
+#: web/js
+msgid "To port: S"
+msgstr "Por portar: S"
+
+#: web/js
+msgid "To port: M"
+msgstr "Por portar: M"
+
+#: web/js
+msgid "To port: L"
+msgstr "Por portar: L"
+
+#: web/js
+msgid "To port: no estimate"
+msgstr "Por portar: sin estimación"
+
+#: web/js
+msgid "Unknown modules are not in this estimate: private or uncollected addons can be most of the work."
+msgstr "Los módulos desconocidos no entran en esta estimación: los addons privados o no recopilados pueden ser la mayor parte del trabajo."
+
+#: web/js
+msgid "Not covered, taken whole with \"*\": {0}"
+msgstr "No cubiertos, incluidos enteros con \"*\": {0}"
+
+#: web/js
+msgid "Gone from Odoo itself: {0}"
+msgstr "Eliminados del propio Odoo: {0}"
+
+#: web/js
+msgid "Size"
+msgstr "Talla"
+
+#: web/js
+msgid "Judged by"
+msgstr "Juzgado por"
+
+#: web/js
+msgid "Why"
+msgstr "Motivo"
+
+#: web/js
+msgid "A rough size to sort the work, not hours. Porting only: data migration and testing are not included."
+msgstr "Una talla aproximada para ordenar el trabajo, no horas. Solo portar: no incluye migración de datos ni pruebas."
+
+msgid "Not a Doodba project? Paste the technical names of the installed modules. The list is not stored."
+msgstr "¿No es un proyecto Doodba? Pega los nombres técnicos de los módulos instalados. La lista no se guarda."
+
+msgid "Plan this list"
+msgstr "Planificar esta lista"
+
+msgid "The modules left to port at the last version get a rough size (S, M, L) with its reasons."
+msgstr "Los módulos que quedan por portar en la última versión reciben una talla aproximada (S, M, L) con sus motivos."

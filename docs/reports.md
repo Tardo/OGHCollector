@@ -56,6 +56,10 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
 - **Version comparison**: "Compare" on a module page (or `GET /v1/compare/{module}?from=&to=`, MCP
   `compare_module_versions`) shows what changed between two Odoo versions: manifest, dependencies,
   models/fields/methods, views and HTTP routes.
+- **Migration plan**: `/doodba/migration` takes a Doodba project, an `addons.yaml` or a pasted list of
+  installed modules (not stored) and classifies them at every version up to the target. The ones left
+  to port get a rough size (S/M/L) with its reasons; criteria in `/about#migration`. Odoo's own modules
+  are left out of the generated files.
 - **Missing core symbols**: `/migration`, the module page's Migration findings, `/v1/module` (both
   against the next indexed version) and MCP `find_missing_core_symbols` list the models that
   modules inherit, and the public methods they redefine, that Odoo's own addons no longer have at the

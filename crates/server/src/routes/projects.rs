@@ -829,7 +829,14 @@ fn patch_url(remote_url: &str, patch: &Patch) -> Option<String> {
     Some(oghutils::git::pull_request_url(remote_url, patch.number()?))
 }
 
-/// Technical names of a project's addons (no `*`), for the migration planner.
+/// What the migration planner starts from.
+#[derive(Serialize)]
+struct ProjectAddons {
+    modules: Vec<String>,
+    /// Repositories taken whole (`*`): their modules aren't named, so nobody can plan them.
+    whole_repos: Vec<String>,
+}
+
 #[get("/project/{org}/{repository}/{version}/addons")]
 pub async fn route_project_addons(
     pool: web::Data<Pool>,
@@ -840,15 +847,17 @@ pub async fn route_project_addons(
     let names = web::block(move || {
         let mut conn = pool.get().unwrap();
         let row = doodba_project::get(&mut conn, &org, &repository, version_odoo)?;
-        let mut names: Vec<String> =
+        let (whole, named): (Vec<_>, Vec<_>) =
             doodba_project::addons(&mut conn, row.project.gh_repository_id, version_odoo, None)
                 .into_iter()
-                .map(|a| a.technical_name)
-                .filter(|n| n != "*")
-                .collect();
-        names.sort();
-        names.dedup();
-        Some(names)
+                .partition(|a| a.technical_name == "*");
+        let mut modules: Vec<String> = named.into_iter().map(|a| a.technical_name).collect();
+        modules.sort();
+        modules.dedup();
+        Some(ProjectAddons {
+            modules,
+            whole_repos: whole.into_iter().map(|a| a.repo).collect(),
+        })
     })
     .await?
     .ok_or_else(|| actix_web::error::ErrorNotFound("No such Doodba project"))?;

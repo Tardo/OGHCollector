@@ -17,8 +17,11 @@ class DoodbaMigrationPlan extends Component {
   #el_drag_panel = null;
   #el_result = null;
   #el_save = null;
+  #el_paste = null;
   #steps = [];
   #project = null;
+  // Repositories taken whole ("*"): their modules aren't named, so not planned.
+  #whole_repos = [];
 
   onSetup() {
     Component.useEvents({
@@ -36,6 +39,12 @@ class DoodbaMigrationPlan extends Component {
         mode: 'id',
         events: {
           click: this.onClickSave,
+        },
+      },
+      doodba_migration_plan_paste_go: {
+        mode: 'id',
+        events: {
+          click: this.onClickPaste,
         },
       },
     });
@@ -58,6 +67,7 @@ class DoodbaMigrationPlan extends Component {
     this.#el_drag_panel = this.queryId('doodba_migration_plan_drag_panel');
     this.#el_result = this.queryId('doodba_migration_plan_result');
     this.#el_save = this.queryId('doodba_migration_plan_save');
+    this.#el_paste = this.queryId('doodba_migration_plan_paste');
   }
 
   async onStart() {
@@ -76,6 +86,7 @@ class DoodbaMigrationPlan extends Component {
       );
       if (to_ver) this.#el_search_select_to.value = to_ver;
       this.#project = project;
+      this.#el_paste.style.display = 'none';
       await this.#planProject(project);
       // Plans come from the project, not a dropped file: changing a version re-plans.
       this.#el_search_select_to.addEventListener('change', () =>
@@ -92,11 +103,11 @@ class DoodbaMigrationPlan extends Component {
     this.#el_search_select_to.disabled = true;
     setDragPanelProcessing(this.#el_drag_panel, true);
     try {
-      await this.#plan(
-        await getService('requests').getJSON(
-          `/project/${project.split('/').map(encodeURIComponent).join('/')}/addons`,
-        ),
+      const addons = await getService('requests').getJSON(
+        `/project/${project.split('/').map(encodeURIComponent).join('/')}/addons`,
       );
+      this.#whole_repos = addons.whole_repos;
+      await this.#plan(addons.modules);
     } catch (_err) {
       showDragPanelError(
         this.#el_drag_panel,
@@ -314,6 +325,143 @@ class DoodbaMigrationPlan extends Component {
     return card;
   }
 
+  // Why a module got its size, or none.
+  #effortReasons(effort) {
+    const no_size = {
+      no_older_version: t('no older version collected'),
+      not_analyzed: t('its code is not analyzed'),
+      nothing_measured: t('no fields, methods or views to measure'),
+    }[effort.no_size];
+    const reasons = no_size ? [no_size] : [];
+    if (effort.elements) {
+      reasons.push(t('fields, methods and views: {0}', effort.elements));
+    }
+    if (effort.api_changes) {
+      reasons.push(t('breaking API changes: {0}', effort.api_changes));
+    }
+    if (effort.missing_models.length) {
+      reasons.push(
+        t('models gone from Odoo: {0}', effort.missing_models.join(', ')),
+      );
+    }
+    if (effort.missing_methods) {
+      reasons.push(
+        t('redefined methods gone from Odoo: {0}', effort.missing_methods),
+      );
+    }
+    if (effort.size && !effort.core_judged) {
+      reasons.push(t('missing Odoo symbols not checked'));
+    }
+    if (effort.maybe_js) {
+      reasons.push(t('may have JavaScript, not measured'));
+    }
+    return reasons.join(' · ');
+  }
+
+  // What reaching the last version takes: the modules left to port, sized.
+  #buildEffortCard(step) {
+    const card = document.createElement('div');
+    card.classList.add('migration-step');
+    const title = document.createElement('h4');
+    title.textContent = t('Work left to reach {0}', step.version);
+    card.appendChild(title);
+
+    const count = size => step.effort.filter(e => e.size === size).length;
+    const tally = document.createElement('div');
+    tally.classList.add('migration-effort-tally');
+    [
+      [t('Ready, with dependencies'), step.merged.length],
+      [t('In an open PR/MR'), step.pending.length],
+      [t('To port: S'), count('S')],
+      [t('To port: M'), count('M')],
+      [t('To port: L'), count('L')],
+      [t('To port: no estimate'), count(null)],
+      [t('Unknown'), step.unknown.length],
+    ].forEach(([label, value]) => {
+      const item = document.createElement('span');
+      const number = document.createElement('strong');
+      number.textContent = value;
+      item.append(number, ` ${label}`);
+      tally.appendChild(item);
+    });
+    card.appendChild(tally);
+
+    const note = (class_name, text) => {
+      const elem = document.createElement('div');
+      elem.classList.add(class_name);
+      elem.textContent = text;
+      card.appendChild(elem);
+    };
+    if (step.unknown.length) {
+      note(
+        'migration-step-pending',
+        t(
+          'Unknown modules are not in this estimate: private or uncollected addons can be most of the work.',
+        ),
+      );
+    }
+    if (this.#whole_repos.length) {
+      note(
+        'migration-step-pending',
+        t(
+          'Not covered, taken whole with "*": {0}',
+          this.#whole_repos.join(', '),
+        ),
+      );
+    }
+    if (step.core_removed.length) {
+      note(
+        'migration-step-unknown',
+        t('Gone from Odoo itself: {0}', step.core_removed.join(', ')),
+      );
+    }
+
+    if (step.effort.length) {
+      const order = ['L', 'M', 'S', null];
+      const table = document.createElement('table');
+      table.classList.add('migration-effort');
+      const head = table.createTHead().insertRow();
+      [t('Size'), t('Module'), t('Judged by'), t('Why')].forEach(text => {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = text;
+        head.appendChild(th);
+      });
+      const body = table.createTBody();
+      [...step.effort]
+        .sort(
+          (a, b) =>
+            order.indexOf(a.size) - order.indexOf(b.size) ||
+            b.elements - a.elements,
+        )
+        .forEach(effort => {
+          const row = body.insertRow();
+          row.insertCell().textContent = effort.size ?? '?';
+          const name = row.insertCell();
+          if (effort.base) {
+            const [org, base_name, version] = effort.base;
+            const link = document.createElement('a');
+            link.href = `/module/${encodeURIComponent(org)}/${encodeURIComponent(base_name)}`;
+            link.textContent = effort.technical_name;
+            name.appendChild(link);
+            row.insertCell().textContent = `${org} ${version}`;
+          } else {
+            name.textContent = effort.technical_name;
+            row.insertCell();
+          }
+          row.insertCell().textContent = this.#effortReasons(effort);
+        });
+      card.appendChild(table);
+      note(
+        'migration-step-unknown',
+        t(
+          'A rough size to sort the work, not hours. Porting only: data migration and testing are not included.',
+        ),
+      );
+    }
+    return card;
+  }
+
   #showResults(steps) {
     this.#steps = steps;
     this.#el_result.replaceChildren();
@@ -323,11 +471,16 @@ class DoodbaMigrationPlan extends Component {
         'No Odoo versions found in this range. Check the selected "From"/"To" versions.';
       this.#el_result.appendChild(empty);
     } else {
+      const target = steps.at(-1);
+      if (target.effort) {
+        this.#el_result.appendChild(this.#buildEffortCard(target));
+      }
       steps.forEach(step =>
         this.#el_result.appendChild(this.#buildStepCard(step)),
       );
     }
     this.#el_drag_panel.style.display = 'none';
+    this.#el_paste.style.display = 'none';
     this.#el_result.style.display = '';
     this.#el_save.style.display = '';
   }
@@ -390,12 +543,35 @@ class DoodbaMigrationPlan extends Component {
     setDragPanelProcessing(this.#el_drag_panel, true);
     try {
       const file_text = await this.#readFileAsText(file);
-      const yaml_data = yaml.load(file_text);
-      await this.#plan(Object.values(yaml_data).flat());
+      const entries = Object.entries(yaml.load(file_text));
+      this.#whole_repos = entries
+        .filter(([, modules]) => [modules].flat().includes('*'))
+        .map(([repo]) => repo);
+      await this.#plan(
+        entries.flatMap(([, modules]) => modules).filter(name => name !== '*'),
+      );
     } catch (_err) {
       showDragPanelError(
         this.#el_drag_panel,
         'Could not process the file. Check its content and try again.',
+      );
+    }
+  }
+
+  // A plain list of names: what an Odoo that isn't a Doodba project can give.
+  async onClickPaste() {
+    const names = this.queryId('doodba_migration_plan_paste_text').value.match(
+      /[\w-]+/g,
+    );
+    if (!names) return;
+    setDragPanelProcessing(this.#el_drag_panel, true);
+    this.#whole_repos = [];
+    try {
+      await this.#plan([...new Set(names)]);
+    } catch (_err) {
+      showDragPanelError(
+        this.#el_drag_panel,
+        t('Could not plan that list. Check its content and try again.'),
       );
     }
   }

@@ -19,13 +19,18 @@
         <span class="search_container search_container-save" id="doodba_migration_plan_save" style="display:none"><span class="material-icons" aria-hidden="true">save</span> {{ "Save"|t }}</span>
     </div>
     <div id="doodba_migration_plan_drag_panel" class="doodba-drag-panel"><span class="no_mouse">{{ "Drop your addons.yaml here, or click to browse, to plan the version jump."|t }}</span></div>
+    <div id="doodba_migration_plan_paste">
+        <label for="doodba_migration_plan_paste_text">{{ "Not a Doodba project? Paste the technical names of the installed modules. The list is not stored."|t }}</label>
+        <textarea id="doodba_migration_plan_paste_text" rows="5" spellcheck="false" placeholder="sale_order_type, web_responsive"></textarea>
+        <button type="button" class="search_container search_container-save" id="doodba_migration_plan_paste_go">{{ "Plan this list"|t }}</button>
+    </div>
     <div id="doodba_migration_plan_result" style="display: none"></div>
 </template>
 
 
 <header class="page-header">
     <h1>{{ "Doodba migration plan"|t }}</h1>
-    <p class="page-header-desc">Plan an Odoo version upgrade. Upload your current <code>addons.yaml</code>, pick a "From" and "To" version, and for every step in between see what it should look like — plus a <code>repos.yaml</code> for anything not merged upstream yet. Dependencies get re-resolved at each version, so a module you never listed can still turn up if something you do use pulls it in there. Modules that are known but not merged anywhere, with no PR open, show up as <strong>missing</strong> {{ "— that's what's actually blocking the jump. Modules never seen before show up as"|t }} <strong>unknown</strong>: not a red flag, just a blind spot. <code>repos.yaml</code> only lists what doodba's base config doesn't already cover — open PRs/MRs and anything outside OCA/odoo. <span class="text-muted">Up to {{ DOODBA_MAX_MODULES }} modules per request.</span></p>
+    <p class="page-header-desc">Plan an Odoo version upgrade. Upload your current <code>addons.yaml</code>, pick a "From" and "To" version, and for every step in between see what it should look like — plus a <code>repos.yaml</code> for anything not merged upstream yet. Dependencies get re-resolved at each version, so a module you never listed can still turn up if something you do use pulls it in there. Modules that are known but not merged anywhere, with no PR open, show up as <strong>missing</strong> {{ "— that's what's actually blocking the jump. Modules never seen before show up as"|t }} <strong>unknown</strong>: not a red flag, just a blind spot. <code>repos.yaml</code> only lists what doodba's base config doesn't already cover — open PRs/MRs and anything outside OCA/odoo. {{ "The modules left to port at the last version get a rough size (S, M, L) with its reasons."|t }} <a href="/about#migration">{{ "Methodology"|t }}</a>. <span class="text-muted">Up to {{ DOODBA_MAX_MODULES }} modules per request.</span></p>
 </header>
 
 <mirlo-doodba-migration-plan></mirlo-doodba-migration-plan>

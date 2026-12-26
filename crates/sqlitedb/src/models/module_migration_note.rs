@@ -42,6 +42,15 @@ pub struct MigrationConsiderationInfo {
     pub line: Option<i32>,
 }
 
+/// Whether a note's change has already happened at `version_odoo`. The collector words a future one
+/// "Migrating to X.0: ..."; any other note holds whatever the version.
+pub fn applies_at(message: &str, version_odoo: i32) -> bool {
+    message
+        .strip_prefix("Migrating to ")
+        .and_then(|rest| rest.split_once(".0:")?.0.parse::<i32>().ok())
+        .is_none_or(|major| major * 10 <= version_odoo)
+}
+
 #[derive(Insertable)]
 #[diesel(table_name = module_migration_note)]
 struct NewModuleMigrationNote<'a> {

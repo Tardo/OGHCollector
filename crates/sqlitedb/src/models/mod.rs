@@ -31,6 +31,7 @@ pub mod module_view;
 pub mod oca_must_have;
 pub mod openupgrade_rename;
 pub mod orm_method;
+pub mod port_effort;
 pub mod pull_request;
 pub mod pull_request_history;
 pub mod pull_request_module;
