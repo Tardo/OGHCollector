@@ -58,7 +58,9 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
   models/fields/methods, views and HTTP routes.
 - **Migration plan**: `/doodba/migration` takes a Doodba project, an `addons.yaml` or a pasted list of
   installed modules (not stored) and classifies them at every version up to the target. The ones left
-  to port get a rough size (S/M/L) with its reasons; criteria in `/about#migration`. Odoo's own modules
+  to port get a rough size (S/M/L) with its reasons; criteria in `/about#migration`.
+  It also lists what to review first today: modules with known vulnerabilities in their Python
+  dependencies or grave security findings. Odoo's own modules
   are left out of the generated files.
 - **Missing core symbols**: `/migration`, the module page's Migration findings, `/v1/module` (both
   against the next indexed version) and MCP `find_missing_core_symbols` list the models that

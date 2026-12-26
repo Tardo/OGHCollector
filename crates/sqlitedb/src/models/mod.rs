@@ -24,6 +24,7 @@ pub mod module_model;
 pub mod module_model_field;
 pub mod module_model_method;
 pub mod module_record;
+pub mod module_review;
 pub mod module_security_warning;
 pub mod module_skipped_file;
 pub mod module_version;

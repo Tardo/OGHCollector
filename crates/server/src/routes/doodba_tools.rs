@@ -11,7 +11,7 @@ use oghutils::version::{odoo_version_string_to_u8, odoo_version_u8_to_string};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
-use sqlitedb::models::port_effort;
+use sqlitedb::models::{module_review, port_effort};
 use sqlitedb::{models, Pool};
 
 use crate::config::SERVER_CONFIG;
@@ -425,6 +425,8 @@ pub struct MigrationPlanStepResponse {
     // Size of porting each of `missing`: only at the last step, where the
     // work is done (every step's would count the same port again).
     pub effort: Option<Vec<port_effort::PortEffort>>,
+    // What to look at first in what runs today: only at `from_version`.
+    pub reviews: Option<Vec<module_review::Review>>,
 }
 
 /// Loads two whole versions of Odoo, and the plan is open to anyone.
@@ -724,6 +726,14 @@ fn get_migration_plan(
                 })
             });
 
+            let reviews = (version_odoo == from_ver).then(|| {
+                let modules: Vec<(String, String)> = merged
+                    .iter()
+                    .map(|m| (m.organization.clone(), m.technical_name.clone()))
+                    .collect();
+                module_review::reviews(conn, &modules, version_odoo)
+            });
+
             let repo_urls = merged
                 .iter()
                 .map(|m| (&m.organization, &m.repository_name))
@@ -755,6 +765,7 @@ fn get_migration_plan(
                 unknown,
                 core_removed,
                 effort,
+                reviews,
             }
         })
         .collect()
@@ -1032,6 +1043,7 @@ mod tests {
             .iter()
             .all(|s| s.merged.iter().all(|m| m.organization != "odoo")));
         assert!(steps[0].effort.is_none() && steps[1].effort.is_none());
+        assert!(steps[0].reviews.is_some() && steps[2].reviews.is_none());
         assert_eq!(steps[2].core_removed, ["core_gone"]);
         assert_eq!(steps[2].missing.len(), 1);
         let effort = steps[2].effort.as_ref().unwrap();

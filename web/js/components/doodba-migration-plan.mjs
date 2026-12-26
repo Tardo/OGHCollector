@@ -358,6 +358,51 @@ class DoodbaMigrationPlan extends Component {
     return reasons.join(' · ');
   }
 
+  // What to look at first in what runs today, whether it migrates or not.
+  #buildReviewsCard(step) {
+    const card = document.createElement('div');
+    card.classList.add('migration-step');
+    const title = document.createElement('h4');
+    title.textContent = t(
+      'Review first in {0}: {1} modules',
+      step.version,
+      step.reviews.length,
+    );
+    const list = document.createElement('ul');
+    step.reviews.forEach(
+      ({technical_name, organization, grave, advisories}) => {
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = `/module/${encodeURIComponent(organization)}/${encodeURIComponent(technical_name)}`;
+        link.textContent = technical_name;
+        const reasons = [];
+        if (advisories.length) {
+          // "<package>: <advisory>", counted by package.
+          const counts = new Map();
+          advisories.forEach(advisory => {
+            const name = advisory.slice(0, advisory.lastIndexOf(': '));
+            counts.set(name, (counts.get(name) ?? 0) + 1);
+          });
+          const list_text = [...counts].map(([name, n]) => `${name} (${n})`);
+          reasons.push(t('known vulnerabilities: {0}', list_text.join(', ')));
+        }
+        if (grave) reasons.push(t('grave security findings: {0}', grave));
+        item.append(link, ` ${reasons.join(' · ')}`);
+        list.appendChild(item);
+      },
+    );
+    card.append(title, list);
+    if (step.reviews.some(({grave}) => grave)) {
+      const about = document.createElement('div');
+      about.classList.add('migration-step-unknown');
+      about.textContent = t(
+        'Findings of a static analysis are for review, not confirmed vulnerabilities.',
+      );
+      card.appendChild(about);
+    }
+    return card;
+  }
+
   // What reaching the last version takes: the modules left to port, sized.
   #buildEffortCard(step) {
     const card = document.createElement('div');
@@ -366,25 +411,45 @@ class DoodbaMigrationPlan extends Component {
     title.textContent = t('Work left to reach {0}', step.version);
     card.appendChild(title);
 
-    const count = size => step.effort.filter(e => e.size === size).length;
+    const sizes = ['S', 'M', 'L', null].map(
+      size =>
+        `${step.effort.filter(e => e.size === size).length} ${size ?? t('no estimate')}`,
+    );
+    const parts = [
+      ['is-ready', t('ready, with dependencies'), step.merged.length],
+      ['is-pr', t('in an open PR/MR'), step.pending.length],
+      [
+        'is-missing',
+        step.missing.length
+          ? t('to port ({0})', sizes.join(', '))
+          : t('to port'),
+        step.missing.length,
+      ],
+      ['is-unknown', t('unknown modules'), step.unknown.length],
+    ];
+    const total = parts.reduce((sum, [, , value]) => sum + value, 0);
+    // The legend below says the same in text.
+    const bar = document.createElement('div');
+    bar.classList.add('migration-effort-bar');
+    bar.setAttribute('aria-hidden', 'true');
     const tally = document.createElement('div');
     tally.classList.add('migration-effort-tally');
-    [
-      [t('Ready, with dependencies'), step.merged.length],
-      [t('In an open PR/MR'), step.pending.length],
-      [t('To port: S'), count('S')],
-      [t('To port: M'), count('M')],
-      [t('To port: L'), count('L')],
-      [t('To port: no estimate'), count(null)],
-      [t('Unknown'), step.unknown.length],
-    ].forEach(([label, value]) => {
+    parts.forEach(([class_name, label, value]) => {
+      const segment = document.createElement('span');
+      segment.classList.add(class_name);
+      segment.style.flexGrow = value;
+      if (value) bar.appendChild(segment);
       const item = document.createElement('span');
+      const dot = document.createElement('i');
+      dot.classList.add(class_name);
+      dot.setAttribute('aria-hidden', 'true');
       const number = document.createElement('strong');
       number.textContent = value;
-      item.append(number, ` ${label}`);
+      const percent = total ? Math.round((value * 100) / total) : 0;
+      item.append(dot, number, ` ${label} · ${percent} %`);
       tally.appendChild(item);
     });
-    card.appendChild(tally);
+    card.append(bar, tally);
 
     const note = (class_name, text) => {
       const elem = document.createElement('div');
@@ -474,6 +539,9 @@ class DoodbaMigrationPlan extends Component {
       const target = steps.at(-1);
       if (target.effort) {
         this.#el_result.appendChild(this.#buildEffortCard(target));
+      }
+      if (steps[0].reviews?.length) {
+        this.#el_result.appendChild(this.#buildReviewsCard(steps[0]));
       }
       steps.forEach(step =>
         this.#el_result.appendChild(this.#buildStepCard(step)),

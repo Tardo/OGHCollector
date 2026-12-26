@@ -41,6 +41,53 @@
         display: flex;
         flex-wrap: wrap;
         gap: 0.25em 1.5em;
+
+        i {
+            display: inline-block;
+            width: 0.65em;
+            height: 0.65em;
+            margin-right: 0.4em;
+            border-radius: 50%;
+        }
+    }
+
+    .migration-effort-bar {
+        display: flex;
+        height: 0.75em;
+        margin: 0.25em 0 0.75em;
+        gap: 2px;
+        overflow: hidden;
+        border-radius: 1em;
+
+        span {
+            flex: 0 1 0;
+            min-width: 4px;
+        }
+    }
+
+    .is-ready {
+        background-color: var(--ommd-accent);
+    }
+
+    .is-pr {
+        background-color: #e0a02e;
+    }
+
+    .is-missing {
+        background-color: #e05252;
+    }
+
+    .is-unknown {
+        background-color: #8a8f9e;
+    }
+
+    .migration-step ul {
+        margin: 0;
+        padding-left: 1.25em;
+    }
+
+    .migration-step a {
+        color: var(--ommd-accent);
     }
 
     .migration-effort {
@@ -58,10 +105,6 @@
 
         td {
             overflow-wrap: anywhere;
-        }
-
-        a {
-            color: var(--ommd-accent);
         }
     }
 

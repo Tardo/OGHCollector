@@ -2638,30 +2638,6 @@ msgid "Work left to reach {0}"
 msgstr "Traballo pendente para chegar a {0}"
 
 #: web/js
-msgid "Ready, with dependencies"
-msgstr "Listos, con dependencias"
-
-#: web/js
-msgid "In an open PR/MR"
-msgstr "Nun PR/MR aberto"
-
-#: web/js
-msgid "To port: S"
-msgstr "Por portar: S"
-
-#: web/js
-msgid "To port: M"
-msgstr "Por portar: M"
-
-#: web/js
-msgid "To port: L"
-msgstr "Por portar: L"
-
-#: web/js
-msgid "To port: no estimate"
-msgstr "Por portar: sen estimación"
-
-#: web/js
 msgid "Unknown modules are not in this estimate: private or uncollected addons can be most of the work."
 msgstr "Os módulos descoñecidos non entran nesta estimación: os addons privados ou non recompilados poden ser a maior parte do traballo."
 
@@ -2697,3 +2673,43 @@ msgstr "Planificar esta lista"
 
 msgid "The modules left to port at the last version get a rough size (S, M, L) with its reasons."
 msgstr "Os módulos que quedan por portar na última versión reciben unha talla aproximada (S, M, L) cos seus motivos."
+
+#: web/js
+msgid "ready, with dependencies"
+msgstr "listos, con dependencias"
+
+#: web/js
+msgid "in an open PR/MR"
+msgstr "nun PR/MR aberto"
+
+#: web/js
+msgid "to port"
+msgstr "por portar"
+
+#: web/js
+msgid "to port ({0})"
+msgstr "por portar ({0})"
+
+#: web/js
+msgid "no estimate"
+msgstr "sen estimación"
+
+#: web/js
+msgid "Review first in {0}: {1} modules"
+msgstr "Revisar primeiro en {0}: {1} módulos"
+
+#: web/js
+msgid "known vulnerabilities: {0}"
+msgstr "vulnerabilidades coñecidas: {0}"
+
+#: web/js
+msgid "grave security findings: {0}"
+msgstr "achados graves de seguridade: {0}"
+
+#: web/js
+msgid "Findings of a static analysis are for review, not confirmed vulnerabilities."
+msgstr "Os achados da análise estática son para revisar, non vulnerabilidades confirmadas."
+
+#: web/js
+msgid "unknown modules"
+msgstr "módulos descoñecidos"
