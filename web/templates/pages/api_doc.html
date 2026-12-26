@@ -431,6 +431,10 @@ curl -s -H "Authorization: Basic $(printf '%s' 'user:password' | base64)" '{{ RE
             \"depends_on_core\": \"yes\"|\"no\"|\"unknown\"
         }]
     },
+    \"leftover_core_symbols\": null|{
+        \"from_version\": string,
+        \"symbols\": Array[{ ...as in missing_core_symbols }]
+    },
     \"required_by\": Array[{
         \"technical_name\": string,
         \"name\": string,

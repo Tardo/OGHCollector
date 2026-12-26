@@ -268,12 +268,50 @@ impl Core {
     }
 }
 
+/// Models the addons that aren't Odoo's create at one version, in any workspace.
+fn created_elsewhere(conn: &mut SqliteConnection, version_odoo: i32) -> HashSet<String> {
+    diesel::sql_query(
+        "SELECT DISTINCT mm.model_name AS technical_name FROM main.module AS m \
+         INNER JOIN main.gh_repository AS repo ON repo.id = m.gh_repository_id \
+         INNER JOIN main.gh_organization AS org ON org.id = repo.gh_organization_id \
+         INNER JOIN module_version AS v ON v.module_id = m.id AND v.version_module = m.version_module \
+         INNER JOIN module_model AS mm ON mm.module_version_id = v.id \
+         WHERE m.version_odoo = ? AND m.installable AND org.name <> ? AND mm.is_new_model",
+    )
+    .bind::<Integer, _>(version_odoo)
+    .bind::<Text, _>(CORE_ORG)
+    .load::<NameRow>(conn)
+    .expect("DB error in symbol_impact::created_elsewhere")
+    .into_iter()
+    .map(|r| r.technical_name)
+    .collect()
+}
+
 /// Missing core symbols of the modules at `from`, judged at `to`; most affected modules first.
 /// `None` when it can't be told: not a forward pair, or no analyzed Odoo addons at either version.
 pub fn missing_core_symbols(
     conn: &mut SqliteConnection,
     from: i32,
     to: i32,
+) -> Option<Vec<MissingSymbol>> {
+    judge(conn, from, to, false)
+}
+
+/// What the modules at `to` still build on that Odoo had at `from` and no longer has: the same
+/// answer looking back. A model another addon creates now isn't missing.
+pub fn leftover_core_symbols(
+    conn: &mut SqliteConnection,
+    from: i32,
+    to: i32,
+) -> Option<Vec<MissingSymbol>> {
+    judge(conn, from, to, true)
+}
+
+fn judge(
+    conn: &mut SqliteConnection,
+    from: i32,
+    to: i32,
+    leftover: bool,
 ) -> Option<Vec<MissingSymbol>> {
     if from >= to {
         return None;
@@ -311,12 +349,18 @@ pub fn missing_core_symbols(
         [name.to_string(), new_name.to_string()]
     };
 
-    let depends = Depends::load(conn, from);
+    let users_at = if leftover { to } else { from };
+    let depends = Depends::load(conn, users_at);
+    let created_elsewhere = created_elsewhere(conn, to);
     // What each module builds on at `to`: (module, model, method; `None` = the model itself).
     let mut used_at_to: HashSet<(String, String, Option<String>)> = HashSet::new();
     for (class, methods) in load_classes(conn, to, false) {
         let name = &class.technical_name;
         for model in class.inherited() {
+            // Taken over by another addon: it's there.
+            if created_elsewhere.contains(model) {
+                continue;
+            }
             used_at_to.insert((name.clone(), model.to_string(), None));
         }
         if !class.is_new_model {
@@ -331,7 +375,7 @@ pub fn missing_core_symbols(
     // (model, method) -> (core modules, module (org, repository, name) -> redefined methods)
     type Users = BTreeMap<(String, String, String), BTreeSet<String>>;
     let mut found: BTreeMap<(String, Option<String>), (BTreeSet<String>, Users)> = BTreeMap::new();
-    for (class, methods) in load_classes(conn, from, false) {
+    for (class, methods) in load_classes(conn, users_at, false) {
         let key = (
             class.org_name.clone(),
             class.repository.clone(),
@@ -347,6 +391,9 @@ pub fn missing_core_symbols(
                 (!defined_by.is_empty()).then_some((method, defined_by))
             });
             if !new.0.contains_key(model) {
+                if leftover && created_elsewhere.contains(model) {
+                    continue;
+                }
                 found
                     .entry((model.to_string(), None))
                     .or_insert_with(|| (created_by.clone(), Users::new()))
@@ -372,34 +419,41 @@ pub fn missing_core_symbols(
 
     let mut symbols: Vec<MissingSymbol> = found
         .into_iter()
-        .map(|((model, method), (core_modules, users))| MissingSymbol {
-            status: match core_modules.iter().all(indexed)
-                && (method.is_none() || !orm_at_to.is_empty())
-            {
-                true => "absent",
-                false => "no_data",
-            },
-            modules: users
-                .into_iter()
-                .map(
-                    |((org_name, repository, technical_name), methods)| AffectedModule {
-                        at_target: names_at_to(&technical_name)
-                            .iter()
-                            .any(|name| at_target.contains(name)),
-                        still_used: names_at_to(&technical_name).iter().any(|name| {
-                            used_at_to.contains(&(name.clone(), model.clone(), method.clone()))
-                        }),
-                        depends_on_core: depends.on_any(&technical_name, &core_modules),
-                        technical_name,
-                        org_name,
-                        repository,
-                        methods: methods.into_iter().collect(),
-                    },
-                )
-                .collect(),
-            core_modules: core_modules.into_iter().collect(),
-            model,
-            method,
+        .map(|((model, method), (core_modules, users))| {
+            // Looking back, its dependencies carry today's names.
+            let mut had_it = core_modules.clone();
+            if leftover {
+                had_it.extend(core_modules.iter().flat_map(|name| names_at_to(name)));
+            }
+            MissingSymbol {
+                status: match core_modules.iter().all(indexed)
+                    && (method.is_none() || !orm_at_to.is_empty())
+                {
+                    true => "absent",
+                    false => "no_data",
+                },
+                modules: users
+                    .into_iter()
+                    .map(
+                        |((org_name, repository, technical_name), methods)| AffectedModule {
+                            at_target: names_at_to(&technical_name)
+                                .iter()
+                                .any(|name| at_target.contains(name)),
+                            still_used: names_at_to(&technical_name).iter().any(|name| {
+                                used_at_to.contains(&(name.clone(), model.clone(), method.clone()))
+                            }),
+                            depends_on_core: depends.on_any(&technical_name, &had_it),
+                            technical_name,
+                            org_name,
+                            repository,
+                            methods: methods.into_iter().collect(),
+                        },
+                    )
+                    .collect(),
+                core_modules: core_modules.into_iter().collect(),
+                model,
+                method,
+            }
         })
         .collect();
     // Stable: ties stay by name.
@@ -662,6 +716,27 @@ mod tests {
         let port = class("hr.contract", false, &["hr.contract"], &[]);
         add(conn, "OCA", "version_x", 190, "2", &[port]);
         assert_eq!(contract_x(conn), (true, true));
+
+        // Looking back from 19.0: both ports, by their name there.
+        let leftover = |conn: &mut SqliteConnection| -> Vec<_> {
+            let found = leftover_core_symbols(conn, 180, 190).unwrap();
+            found
+                .into_iter()
+                .map(|s| (s.model, s.method, s.modules[0].technical_name.clone()))
+                .collect()
+        };
+        let po = (
+            "purchase.order".to_string(),
+            Some("button_done".to_string()),
+            "po_x".to_string(),
+        );
+        let hr = ("hr.contract".to_string(), None, "version_x".to_string());
+        assert_eq!(leftover(conn), [hr, po.clone()]);
+        // Another addon took the model over: not missing any more.
+        let model = class("hr.contract", true, &[], &[]);
+        add(conn, "OCA", "hr_contract", 190, "1", &[model]);
+        assert_eq!(leftover(conn), [po]);
+        assert_eq!(contract_x(conn), (true, false));
 
         // The ORM not collected at the target: its methods can't be told from gone ones.
         orm_method::replace_for_version(conn, 190, &[]).unwrap();

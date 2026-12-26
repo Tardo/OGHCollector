@@ -220,7 +220,8 @@
             <strong>Missing core symbols</strong> are the models a module inherits, and the public methods it redefines,
             that Odoo's own addons no longer have at a later version. Methods still inherited from a mixin or the ORM
             don't count. It says the symbol is gone, not that the module breaks. Private methods, fields and views
-            aren't covered.
+            aren't covered. A module's page also looks back one version: what Odoo dropped since then and the module
+            still uses, unless another addon now creates that model.
         </p>
     </div>
 </section>

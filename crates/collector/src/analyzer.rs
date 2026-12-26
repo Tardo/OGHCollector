@@ -66,7 +66,8 @@ import xml.sax
 # API, raw SQL, openerp imports - all *supposed* there to migrate old data),
 # so they're never walked: flagging them would be a false migration finding.
 SKIP_DIRS = {"static", "i18n", "tests", "test", "__pycache__", ".git", "migrations", "needs_upgrade"}
-MODEL_BASE_ATTRS = {"Model", "TransientModel", "AbstractModel"}
+# CachedModel: 20.0+ (res.company, res.currency...).
+MODEL_BASE_ATTRS = {"Model", "TransientModel", "AbstractModel", "CachedModel"}
 RELATIONAL_FIELD_TYPES = {"Many2one", "One2many", "Many2many"}
 DOCSTRING_LIMIT = 4000
 
@@ -2147,7 +2148,7 @@ def load(path):
 /// collector::security and collector::migration. Stored per module, so a
 /// module is re-analyzed when this changes even if its branch never gets
 /// another commit. Bump it whenever any of those three change.
-pub const ANALYSIS_VERSION: i32 = 7;
+pub const ANALYSIS_VERSION: i32 = 8;
 
 #[derive(Debug, Default)]
 pub struct GitInfo {
@@ -2857,7 +2858,7 @@ from odoo import fields, models
 from openerp import workflow
 
 
-class XReport(models.Model):
+class XReport(models.CachedModel):
     _name = "x.report"
     _auto = False
 
@@ -3183,6 +3184,7 @@ class PartnerKindController(http.Controller):
             .unwrap();
         let x_report_attrs = x_report.attrs.as_ref().unwrap();
         assert_eq!(x_report_attrs["auto"], false);
+        assert_eq!(x_report_attrs["kind"], "CachedModel");
         let init_sql = x_report_attrs["init_sql"].as_array().unwrap();
         assert_eq!(init_sql.len(), 1);
         assert!(init_sql[0]

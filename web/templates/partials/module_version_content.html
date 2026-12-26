@@ -6,6 +6,7 @@
 {% set repo_files = module.git | repo_files %}
 {% set git_folder_url = repo_files ~ '/tree/' ~ module.odoo_version ~ '/' ~ module.source_path %}
 {% set missing = module.missing_core_symbols %}
+{% set leftover = module.leftover_core_symbols %}
 <section class="module-summary" aria-label="{{ 'Summary'|t }}">
 {% if HEALTH_SCORE_ENABLED and module.health %}{% set h = module.health %}
     <div class="stat-card module-health">
@@ -65,6 +66,7 @@
         <span>{% set _i265 %}<b>{{ module.models | length }}</b>{% endset %}{{ "{0} model{1}"|t(_i265, (module.models | length != 1 and 's' or '')) }}</span>
         <span>{% set _i266 %}<b>{{ module.views | length }}</b>{% endset %}{{ "{0} view{1}"|t(_i266, (module.views | length != 1 and 's' or '')) }}</span>
         <span>{% set _i267 %}<b>{{ module.controllers | length }}</b>{% endset %}{{ "{0} HTTP endpoint{1}"|t(_i267, (module.controllers | length != 1 and 's' or '')) }}</span>
+        {% if leftover %}<span>{{ "Core symbols used but gone in {0}"|t((module.odoo_version)) }}: <b>{{ leftover.symbols | length }}</b></span>{% endif %}
         {% if missing %}<span>{{ "Core symbols missing in {0}"|t((missing.to_version)) }}: <b>{{ missing.symbols | length }}</b></span>{% endif %}
     </div>
 </section>
@@ -77,7 +79,8 @@
 {% set n_lic = lr.findings | length %}
 {% set n_notes = module.migration_considerations | length %}
 {% set n_missing = missing and (missing.symbols | length) or 0 %}
-{% set n_mig = n_notes + n_missing %}
+{% set n_leftover = leftover and (leftover.symbols | length) or 0 %}
+{% set n_mig = n_notes + n_missing + n_leftover %}
 {% if n_sec or n_lic or n_mig %}
 {% set fid = 'findings-' ~ (module.odoo_version | replace('.', '-')) %}
 {% set first = n_sec and 'security' or (n_lic and 'license' or 'migration') %}
@@ -85,6 +88,14 @@
         <li class="nav-item{{ extra_class }}" role="presentation"><button class="nav-link{{ first == key and ' active' or '' }}{{ not count and ' disabled' or '' }}" id="{{ fid }}-{{ key }}-tab" data-bs-toggle="pill" data-bs-target="#{{ fid }}-{{ key }}" type="button" role="tab" aria-controls="{{ fid }}-{{ key }}" aria-selected="{{ first == key and 'true' or 'false' }}"><span class="material-icons" aria-hidden="true">{{ icon }}</span> {{ label }} {{ caller() }}</button></li>
 {% endmacro %}
 {% macro source_link(item) %}{% if item.file %} &middot; <a href="{{ repo_files ~ '/blob/' ~ module.odoo_version ~ '/' ~ module.source_path ~ '/' ~ item.file }}{% if item.line %}#L{{ item.line }}{% endif %}" target="_blank" rel="noopener noreferrer">{{ "source"|t }}</a>{% endif %}{% endmacro %}
+{% macro symbol_items(symbols, at) %}
+                {% for s in symbols %}
+                <li><code>{{ s.model }}{% if s.method %}.{{ s.method }}(){% endif %}</code> &mdash; {% if s.method %}{{ "method"|t }}{% else %}{{ "whole model"|t }}{% endif %}, {{ "Odoo module"|t }}: {{ s.core_modules | join(', ') }}{% if s.redefined_methods %} &middot; {{ "redefines"|t }} {% for m in s.redefined_methods %}<code>{{ m }}()</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+                    {%- if s.status == 'no_data' %} <span class="badge text-bg-warning" title="{{ "Its Odoo module or the ORM isn't indexed at {0}: it may have been removed or not collected"|t((at)) }}">{{ "no data"|t }}</span>{% endif %}
+                    {%- if s.depends_on_core == 'no' %} <span class="badge text-bg-warning" title="{{ "It doesn't depend on any Odoo module that had it: same name by chance, or a dependency missing in its manifest"|t }}">{{ "doesn't depend on {0}"|t((s.core_modules | join(', '))) }}</span>
+                    {%- elif s.depends_on_core == 'unknown' %} <span class="badge text-bg-warning" title="{{ "Not found among its dependencies, but some of them aren't indexed"|t }}">{{ "unconfirmed dependency"|t }}</span>{% endif %}</li>
+                {% endfor %}
+{% endmacro %}
 <section class="panel module-findings{{ not n_lic and ' dev-only' or '' }}" aria-label="{{ 'Findings'|t }}">
     <header class="panel-header"><h2>{{ "Findings"|t }}</h2>
     <ul class="nav nav-pills" role="tablist">
@@ -114,15 +125,17 @@
             <p class="mb-0 small text-body-secondary">{{ "Based on the manifest licenses of this module and everything it depends on: a heuristic to spot problems early, not legal advice."|t }} <a href="/about#licenses">{{ "Methodology"|t }}</a></p>
         </div>
         <div class="tab-pane fade findings-migration dev-only{{ first == 'migration' and ' show active' or '' }}" id="{{ fid }}-migration" role="tabpanel" aria-labelledby="{{ fid }}-migration-tab">
+            {% if n_leftover %}
+            <h3 class="subsection-title">{{ "Core symbols used but gone in {0}"|t((module.odoo_version)) }} <span class="badge text-bg-warning">{{ n_leftover }}</span></h3>
+            <ul>
+                {{ symbol_items(leftover.symbols, module.odoo_version) }}
+            </ul>
+            <p class="small text-body-secondary">{{ "Odoo had them in {0}, and this version of the module still uses them. A missing model normally stops it from loading; a redefined method may be dead code, or the module's own by now."|t((leftover.from_version)) }} <a href="/about#migration">{{ "Methodology"|t }}</a></p>
+            {% endif %}
             {% if n_missing %}
             <h3 class="subsection-title">{{ "Core symbols missing in {0}"|t((missing.to_version)) }} <span class="badge text-bg-light border">{{ n_missing }}</span></h3>
             <ul>
-                {% for s in missing.symbols %}
-                <li><code>{{ s.model }}{% if s.method %}.{{ s.method }}(){% endif %}</code> &mdash; {% if s.method %}{{ "method"|t }}{% else %}{{ "whole model"|t }}{% endif %}, {{ "Odoo module"|t }}: {{ s.core_modules | join(', ') }}{% if s.redefined_methods %} &middot; {{ "redefines"|t }} {% for m in s.redefined_methods %}<code>{{ m }}()</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
-                    {%- if s.status == 'no_data' %} <span class="badge text-bg-warning" title="{{ "Its Odoo module or the ORM isn't indexed at {0}: it may have been removed or not collected"|t((missing.to_version)) }}">{{ "no data"|t }}</span>{% endif %}
-                    {%- if s.depends_on_core == 'no' %} <span class="badge text-bg-warning" title="{{ "It doesn't depend on any Odoo module that had it: same name by chance, or a dependency missing in its manifest"|t }}">{{ "doesn't depend on {0}"|t((s.core_modules | join(', '))) }}</span>
-                    {%- elif s.depends_on_core == 'unknown' %} <span class="badge text-bg-warning" title="{{ "Not found among its dependencies, but some of them aren't indexed"|t }}">{{ "unconfirmed dependency"|t }}</span>{% endif %}</li>
-                {% endfor %}
+                {{ symbol_items(missing.symbols, missing.to_version) }}
             </ul>
             <p class="small text-body-secondary">{% if missing.at_target %}{{ "The module is already in {0}, where this is probably solved."|t((missing.to_version)) }} {% endif %}{{ "Missing does not mean the module breaks: a redefined method may just be dead code. Private methods, fields and views are not covered."|t }} <a href="/migration?from={{ module.odoo_version | urlencode }}&amp;to={{ missing.to_version | urlencode }}#symbols">{{ "All modules, {0} → {1}"|t((module.odoo_version), (missing.to_version)) }}</a></p>
             {% endif %}

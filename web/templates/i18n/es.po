@@ -2517,6 +2517,12 @@ msgstr "En la lista de módulos que la OCA recomienda para todo proyecto Odoo (o
 msgid "Source list on odoo-community.org"
 msgstr "Lista original en odoo-community.org"
 
+msgid "Core symbols used but gone in {0}"
+msgstr "Símbolos del core que usa y ya no existen en {0}"
+
+msgid "Odoo had them in {0}, and this version of the module still uses them. A missing model normally stops it from loading; a redefined method may be dead code, or the module's own by now."
+msgstr "Odoo los tenía en {0} y esta versión del módulo aún los usa. Si falta un modelo, lo normal es que no cargue; un método redefinido puede ser código muerto, o ya propio del módulo."
+
 msgid "Core symbols missing in {0}"
 msgstr "Símbolos del core que faltan en {0}"
 

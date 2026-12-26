@@ -16,6 +16,7 @@
 //! Factors without data are `null` and left out of the denominator; a grave finding caps the grade
 //! at "fair".
 //!
+//! `leftover_core_symbols`: what it still builds on that Odoo dropped since the previous one.
 //! `missing_core_symbols`: what this module builds on that Odoo's addons lack at the next indexed
 //! version (`sqlitedb::models::symbol_impact`, as `/migration`), for its current snapshot only.
 use array_tool::vec::Uniq;
@@ -30,7 +31,9 @@ use serde::{Deserialize, Serialize};
 use diesel::sqlite::SqliteConnection;
 use oghutils::license::LicenseReport;
 use oghutils::version::odoo_version_i32_to_string;
-use sqlitedb::models::symbol_impact::{missing_core_symbols, MissingSymbol, CORE_ORG};
+use sqlitedb::models::symbol_impact::{
+    leftover_core_symbols, missing_core_symbols, MissingSymbol, CORE_ORG,
+};
 use sqlitedb::{models, Pool};
 
 use crate::config::SERVER_CONFIG;
@@ -143,6 +146,13 @@ pub struct ModuleMissingSymbolsResponse {
     pub to_version: String,
     /// The module exists there too, under its name or the one OpenUpgrade records.
     pub at_target: bool,
+    pub symbols: Vec<ModuleMissingSymbolResponse>,
+}
+
+/// What it still builds on that Odoo had at `from_version` and lacks at the module's own version.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ModuleLeftoverSymbolsResponse {
+    pub from_version: String,
     pub symbols: Vec<ModuleMissingSymbolResponse>,
 }
 
@@ -303,6 +313,8 @@ pub struct ModuleFullInfoResponse {
     /// Against the next indexed Odoo version. `None`: can't be told (no later version, Odoo's
     /// addons not indexed, not installable, not the module's current version, or Odoo's own module).
     pub missing_core_symbols: Option<ModuleMissingSymbolsResponse>,
+    /// Against the previous indexed Odoo version: gone already, still used. `None` as above.
+    pub leftover_core_symbols: Option<ModuleLeftoverSymbolsResponse>,
     /// Modules (same Odoo version, any repository) that declare this module
     /// as an Odoo dependency.
     pub required_by: Vec<models::module::ModuleCriteriaInfo>,
@@ -437,40 +449,36 @@ fn get_module_migration_considerations(
 /// Every module's, so one page doesn't compute what the next ones need too. Always over the
 /// unfiltered pool: that's what module pages and `/v1/module` read.
 #[cached(
-    ty = "TimedSizedCache<(i32, i32), Option<Arc<Vec<MissingSymbol>>>>",
-    key = "(i32, i32)",
+    ty = "TimedSizedCache<(i32, i32, bool), Option<Arc<Vec<MissingSymbol>>>>",
+    key = "(i32, i32, bool)",
     create = r#"
         {
             let ttl_secs = *SERVER_CONFIG.get_cache_ttl();
             TimedSizedCache::with_size_and_lifespan_and_refresh(32, std::time::Duration::from_secs(ttl_secs), false)
         }
     "#,
-    convert = r#"{ (from, to) }"#
+    convert = r#"{ (from, to, leftover) }"#
 )]
 fn all_missing_core_symbols(
     conn: &mut SqliteConnection,
     from: i32,
     to: i32,
+    leftover: bool,
 ) -> Option<Arc<Vec<MissingSymbol>>> {
-    missing_core_symbols(conn, from, to).map(Arc::new)
+    match leftover {
+        true => leftover_core_symbols(conn, from, to),
+        false => missing_core_symbols(conn, from, to),
+    }
+    .map(Arc::new)
 }
 
-fn get_module_missing_symbols(
-    conn: &mut SqliteConnection,
+fn own_symbols(
+    all: &[MissingSymbol],
     module: &models::module::Model,
     org: &str,
     repo: &str,
-) -> Option<ModuleMissingSymbolsResponse> {
-    if !module.installable || org == CORE_ORG {
-        return None;
-    }
-    let to = models::module::get_odoo_versions(conn)
-        .into_iter()
-        .filter(|v| *v > module.version_odoo)
-        .min()?;
-    let all = all_missing_core_symbols(conn, module.version_odoo, to)?;
-    let symbols = all
-        .iter()
+) -> Vec<ModuleMissingSymbolResponse> {
+    all.iter()
         .filter_map(|s| {
             let own = s.modules.iter().find(|m| {
                 m.technical_name == module.technical_name
@@ -486,7 +494,44 @@ fn get_module_missing_symbols(
                 depends_on_core: own.depends_on_core.to_string(),
             })
         })
-        .collect();
+        .collect()
+}
+
+fn get_module_leftover_symbols(
+    conn: &mut SqliteConnection,
+    module: &models::module::Model,
+    org: &str,
+    repo: &str,
+) -> Option<ModuleLeftoverSymbolsResponse> {
+    if !module.installable || org == CORE_ORG {
+        return None;
+    }
+    let from = models::module::get_odoo_versions(conn)
+        .into_iter()
+        .filter(|v| *v < module.version_odoo)
+        .max()?;
+    let all = all_missing_core_symbols(conn, from, module.version_odoo, true)?;
+    Some(ModuleLeftoverSymbolsResponse {
+        from_version: odoo_version_i32_to_string(from),
+        symbols: own_symbols(&all, module, org, repo),
+    })
+}
+
+fn get_module_missing_symbols(
+    conn: &mut SqliteConnection,
+    module: &models::module::Model,
+    org: &str,
+    repo: &str,
+) -> Option<ModuleMissingSymbolsResponse> {
+    if !module.installable || org == CORE_ORG {
+        return None;
+    }
+    let to = models::module::get_odoo_versions(conn)
+        .into_iter()
+        .filter(|v| *v > module.version_odoo)
+        .min()?;
+    let all = all_missing_core_symbols(conn, module.version_odoo, to, false)?;
+    let symbols = own_symbols(&all, module, org, repo);
     let renames = models::openupgrade_rename::between(conn, module.version_odoo, to);
     let new_name = models::openupgrade_rename::follow(&renames, &module.technical_name);
     Some(ModuleMissingSymbolsResponse {
@@ -619,6 +664,10 @@ pub fn process_modules_db(
             true => get_module_missing_symbols(conn, module, &org.name, &repo.name),
             false => None,
         };
+        let leftover_core_symbols = match version == module.version_module {
+            true => get_module_leftover_symbols(conn, module, &org.name, &repo.name),
+            false => None,
+        };
         let activity = models::module_committer_period::get_human_activity(conn, &module.id);
         let now = chrono::Utc::now();
         let months_idle = (activity.rows > 0).then(|| {
@@ -675,6 +724,7 @@ pub fn process_modules_db(
             security_minor,
             migration_considerations,
             missing_core_symbols,
+            leftover_core_symbols,
             required_by,
             glue_modules,
             license_review,
@@ -962,6 +1012,7 @@ mod missing_symbols_tests {
             ("OCA", "web", "sale_x", 120, "sale.cancel", false),
             ("OCA", "web", "sale_x", 130, "sale.order", false),
             ("OCA", "web", "sale_clean", 120, "sale.x", true),
+            ("OCA", "web", "sale_late", 130, "sale.cancel", false),
         ] {
             let m = module::add(
                 &mut write,
@@ -989,6 +1040,7 @@ mod missing_symbols_tests {
             module::set_analysis_version(&mut write, &m.id, 1).unwrap();
         }
         let mut conn = pool.get().unwrap();
+        let mut read = pool.get().unwrap();
         let mut ask = |name: &str, version_odoo: u8, version: Option<&str>| {
             let rows = module::get_by_technical_name_odoo_version(
                 &mut conn,
@@ -1007,6 +1059,12 @@ mod missing_symbols_tests {
             .collect();
         assert_eq!(symbols, [("sale.cancel", None, "absent")]);
         assert!(ask("sale_clean", 120, None).unwrap().symbols.is_empty());
+        let late =
+            module::get_by_technical_name_odoo_version(&mut read, &["sale_late".to_string()], &130);
+        let late = process_modules_db(&mut read, &late, None).remove(0);
+        let gone = late.leftover_core_symbols.unwrap();
+        assert_eq!(gone.from_version, "12.0");
+        assert_eq!(gone.symbols[0].model, "sale.cancel");
         // Another snapshot than the analyzed one, and no later version.
         assert!(ask("sale_x", 120, Some("0")).is_none());
         assert!(ask("sale_demo", 180, None).is_none());

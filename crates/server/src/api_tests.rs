@@ -99,6 +99,7 @@ async fn the_api_answers_from_the_db() {
             "health",
             "icon",
             "installable",
+            "leftover_core_symbols",
             "license",
             "license_review",
             "maintainers",
