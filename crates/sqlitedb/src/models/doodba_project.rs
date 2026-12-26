@@ -699,6 +699,95 @@ pub fn addons(
     .expect("DB error in doodba_project::addons")
 }
 
+/// Its addons (repo, name), a `*` as the modules its repository has.
+const ENABLED_SQL: &str = "WITH enabled AS (
+         SELECT a.repo, a.technical_name FROM doodba_project_addon a
+         WHERE a.gh_repository_id = ?1 AND a.version_odoo = ?2 AND a.technical_name != '*'
+         UNION
+         SELECT a.repo, m.technical_name FROM doodba_project_addon a
+         JOIN module m ON m.version_odoo = a.version_odoo
+         JOIN gh_repository r ON r.id = m.gh_repository_id
+         WHERE a.gh_repository_id = ?1 AND a.version_odoo = ?2 AND a.technical_name = '*'
+         AND CASE WHEN a.repo = 'private' THEN m.gh_repository_id = a.gh_repository_id
+             ELSE r.name = a.repo END)";
+
+/// Its addons and whether each can be installed at `at`, by name or as what OpenUpgrade renamed or
+/// merged it into.
+pub fn addons_at(
+    conn: &mut SqliteConnection,
+    gh_repository_id: i64,
+    version_odoo: i32,
+    at: i32,
+) -> Vec<(String, bool)> {
+    #[derive(QueryableByName)]
+    struct At {
+        #[diesel(sql_type = Text)]
+        name: String,
+        #[diesel(sql_type = diesel::sql_types::Bool)]
+        there: bool,
+    }
+    diesel::sql_query(format!(
+        "{ENABLED_SQL}
+         SELECT e.technical_name AS name, MAX(
+            EXISTS (SELECT 1 FROM module m WHERE m.technical_name = e.technical_name
+                    AND m.version_odoo = ?3 AND m.installable
+                    AND (e.repo != 'private' OR m.gh_repository_id = ?1))
+            OR (e.repo != 'private' AND EXISTS (
+                SELECT 1 FROM openupgrade_rename u
+                JOIN module m ON m.technical_name = u.new_name AND m.version_odoo = ?3
+                    AND m.installable
+                WHERE u.old_name = e.technical_name
+                AND u.version_odoo > ?2 AND u.version_odoo <= ?3))) AS there
+         FROM enabled e GROUP BY e.technical_name ORDER BY e.technical_name"
+    ))
+    .bind::<BigInt, _>(gh_repository_id)
+    .bind::<Integer, _>(version_odoo)
+    .bind::<Integer, _>(at)
+    .load::<At>(conn)
+    .expect("DB error in doodba_project::addons_at")
+    .into_iter()
+    .map(|a| (a.name, a.there))
+    .collect()
+}
+
+/// A known vulnerability of a Python dependency one of its addons declares.
+#[derive(QueryableByName, Debug)]
+pub struct AddonVulnerability {
+    #[diesel(sql_type = Text)]
+    pub technical_name: String,
+    #[diesel(sql_type = Text)]
+    pub package: String,
+    #[diesel(sql_type = Text)]
+    pub osv_id: String,
+    #[diesel(sql_type = Text)]
+    pub details: String,
+    #[diesel(sql_type = Text)]
+    pub fixed_in: String,
+}
+
+pub fn addon_vulnerabilities(
+    conn: &mut SqliteConnection,
+    gh_repository_id: i64,
+    version_odoo: i32,
+) -> Vec<AddonVulnerability> {
+    diesel::sql_query(format!(
+        "{ENABLED_SQL}
+         SELECT DISTINCT m.technical_name, d.name AS package, v.osv_id, v.details, v.fixed_in
+         FROM enabled e
+         JOIN module m ON m.technical_name = e.technical_name AND m.version_odoo = ?2
+         JOIN gh_repository r ON r.id = m.gh_repository_id
+         JOIN dependency_module dm ON dm.module_id = m.id
+         JOIN dependency_osv v ON v.dependency_module_id = dm.id
+         JOIN dependency d ON d.id = dm.dependency_id
+         WHERE CASE WHEN e.repo = 'private' THEN m.gh_repository_id = ?1 ELSE r.name = e.repo END
+         ORDER BY d.name, v.osv_id, m.technical_name"
+    ))
+    .bind::<BigInt, _>(gh_repository_id)
+    .bind::<Integer, _>(version_odoo)
+    .load(conn)
+    .expect("DB error in doodba_project::addon_vulnerabilities")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

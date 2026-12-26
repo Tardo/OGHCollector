@@ -23,6 +23,8 @@
 //! (a frozen sha is the project's policy, and the "newest" of shas is just the most used), and
 //! only to a tag the hook repo has upstream (`upstream_tag`, `git ls-remote`).
 //!
+//! `project.news` (what the owner wasn't told yet, for `apprise`) is `project_news.rs`.
+//!
 //! The YAML files are edited as text (`remove_addons`, `bump_revs`), never re-serialized: that
 //! would drop comments and rewrite whole files in every PR. What a flow-style list or an unusual
 //! layout hides isn't touched (and not reported as removed). Commit messages go through
@@ -43,6 +45,7 @@ use oghutils::version::odoo_version_u8_to_string;
 use crate::actions::commit_author;
 use crate::doodba::{self, Project};
 use crate::gitclient::{git_run, RepoInfo};
+use crate::project_news::{self, News};
 use crate::workflow::Deps;
 
 const ADDONS: &str = "odoo/custom/src/addons.yaml";
@@ -51,6 +54,7 @@ const PRE_COMMIT: &str = ".pre-commit-config.yaml";
 /// A project the job stored, with what the fix nodes act on.
 pub struct FoundProject<'a> {
     pub repo: &'a RepoInfo,
+    pub gh_repo_id: i64,
     pub version_odoo: u8,
     /// The job's branch.
     pub branch: &'a str,
@@ -100,6 +104,7 @@ impl<'a> FoundProject<'a> {
             .collect();
         FoundProject {
             repo,
+            gh_repo_id,
             version_odoo,
             branch,
             project,
@@ -129,6 +134,8 @@ pub struct ProjectCtx<'f, 'a> {
     pub(crate) ai: BTreeMap<String, String>,
     worktree: Option<PathBuf>,
     changes: Vec<Change>,
+    /// Only for the workflows that use them (`project_news`).
+    pub(crate) news: Box<News>,
 }
 
 impl<'f, 'a> ProjectCtx<'f, 'a> {
@@ -138,6 +145,7 @@ impl<'f, 'a> ProjectCtx<'f, 'a> {
             ai: BTreeMap::new(),
             worktree: None,
             changes: Vec::new(),
+            news: Box::default(),
         }
     }
 
@@ -165,21 +173,37 @@ impl<'f, 'a> ProjectCtx<'f, 'a> {
                 "lint_updates": f.lint_updates.iter()
                     .map(|(repo, rev, newest)| json!({"repo": repo, "rev": rev, "newest": newest}))
                     .collect::<Vec<_>>(),
+                "news": self.news,
             },
             "changes": self.changes,
         })
     }
 
-    /// The ledger's item.
-    pub(crate) fn item(&self) -> String {
+    /// `org/repo@version`.
+    fn name(&self) -> String {
         let f = self.found;
         format!(
-            "project:{}/{}@{}#{}",
+            "{}/{}@{}",
             f.repo.get_org(),
             f.repo.get_name(),
-            odoo_version_u8_to_string(&f.version_odoo),
-            f.head
+            odoo_version_u8_to_string(&f.version_odoo)
         )
+    }
+
+    /// The ledger's item.
+    pub(crate) fn item(&self) -> String {
+        format!("project:{}#{}", self.name(), self.found.head)
+    }
+
+    pub(crate) fn load_news(&mut self, conn: &mut SqliteConnection, workflow: &str, live: bool) {
+        *self.news = project_news::load(
+            conn,
+            &self.name(),
+            workflow,
+            self.found.gh_repo_id,
+            self.found.version_odoo as i32,
+            live,
+        );
     }
 
     pub(crate) fn label(&self) -> String {

@@ -70,6 +70,7 @@ use oghutils::version::odoo_version_u8_to_string;
 use crate::actions::{self, AiRequest, Forge, NewPr, ProjectPush};
 use crate::analyzer::{self, GitInfo, OGHCollectorAnalyzer};
 use crate::gitclient::{git_run, PullRequestInfo, RepoInfo};
+use crate::project_news;
 use crate::project_workflow::{FoundProject, ProjectCtx};
 use crate::pypi::PypiClient;
 use crate::{migration, review, secrets, security};
@@ -275,6 +276,9 @@ impl Engine {
                 .workflows
                 .iter()
                 .any(|(_, w)| w.after.iter().flatten().any(|dep| dep == name));
+            if let (Ctx::Project(project), true) = (&mut ctx, project_news::used_by(wf)) {
+                project.load_news(conn, name, deps.live("apprise"));
+            }
             let finished = self.walk(name, wf, &mut ctx, conn, deps).await;
             // Whatever the walk did, its worktree goes.
             if let Ctx::Project(project) = &mut ctx {
@@ -568,6 +572,14 @@ impl Engine {
                 .await?;
             }
             "apprise" => {
+                // News have a key and a state of their own: they come without a new commit.
+                let news = match ctx {
+                    Ctx::Project(p) if project_news::told_by(node) => Some(p.news.clone()),
+                    _ => None,
+                };
+                if news.as_ref().is_some_and(|n| n.is_empty()) {
+                    return Ok(node.next.as_deref());
+                }
                 let (title, body) = (render(ctx, &node.title)?, render(ctx, &node.body)?);
                 let url = node.url.as_deref().unwrap_or_default();
                 let kind = match node.severity.as_deref().unwrap_or("info") {
@@ -580,7 +592,10 @@ impl Engine {
                     actions::host(url),
                     ctx.label()
                 );
-                let key = format!("{}:{workflow}/{}", ctx.item(), node.id);
+                let key = match &news {
+                    Some(news) => news.action_key(&node.id),
+                    None => format!("{}:{workflow}/{}", ctx.item(), node.id),
+                };
                 if deps.live("apprise") && workflow_action::get(conn, &key, false).is_none() {
                     let left = deps.notifications_left.get();
                     if left == 0 {
@@ -601,6 +616,13 @@ impl Engine {
                     actions::notify(&secrets::expand(url).await?, urls, &title, &body, kind).await
                 };
                 act(conn, deps, &node.kind, &key, &what, &body, send).await?;
+                let live = deps.live("apprise");
+                // A dry-run report held back (`DRY_RUN_EVENTS`) told nobody.
+                if let Some(news) = news {
+                    if workflow_action::get(conn, &key, !live).is_some() {
+                        news.sent(conn, live);
+                    }
+                }
             }
             kind => unreachable!("node type '{kind}' passed validation"),
         }

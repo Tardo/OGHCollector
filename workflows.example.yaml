@@ -131,3 +131,29 @@ workflows:
           {% endfor %}
           Review the commits: the PR merges itself only if its pipeline passes.
         auto_merge: true
+
+  # Demo: tells whoever runs a Doodba project what's new for it, with or without
+  # commits in it: known vulnerabilities at once; addons that reached the next Odoo
+  # version from 5 up, or when none is left to wait for. `project.news` is only what
+  # wasn't told yet; the first run just takes note, silently. Each news goes out once.
+  # Needs an Apprise API server; it only logs what it would send until the source
+  # lists `apprise` in `actions`. Name it in the source: `workflows: [default, project_alerts]`.
+  project_alerts:
+    on: project
+    enabled: false
+    nodes:
+      - id: worth
+        type: if
+        when: >-
+          project.news.advisories or project.news.ported | length >= 5
+          or (project.news.ported and project.news.pending == 0)
+        then: tell
+      - id: tell
+        type: apprise
+        url: http://apprise:8000/notify/${APPRISE_KEY}
+        severity: warning
+        title: "{{ repo }} [{{ odoo_version }}]"
+        body: |
+          {% for a in project.news.advisories[:10] %}- {{ a.id }} in {{ a.package }}{% if a.modules %} ({{ a.modules | join(', ') }}){% endif %}: {{ a.summary[:160] }}{% if a.fixed_in %} Fixed in {{ a.fixed_in }}.{% endif %}
+          {% endfor %}{% if project.news.advisories | length > 10 %}- and {{ project.news.advisories | length - 10 }} more
+          {% endif %}{% if project.news.ported %}Now in {{ project.news.next_version }}: {{ project.news.ported[:20] | join(', ') }}{% if project.news.ported | length > 20 %} and {{ project.news.ported | length - 20 }} more{% endif %}. Still missing: {{ project.news.pending }}.{% endif %}

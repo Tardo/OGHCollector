@@ -399,7 +399,8 @@ pub fn metadata() -> serde_json::Value {
                 "org", "repo", "odoo_version", "project.answers", "project.base_image",
                 "project.template_behind", "project.addons", "project.repos",
                 "project.linters", "project.exposed", "project.missing_addons",
-                "project.lint_updates", "changes", "pr.url", "ai.<node id>",
+                "project.lint_updates", "project.news.ported", "project.news.pending",
+                "project.news.next_version", "project.news.advisories", "changes", "pr.url", "ai.<node id>",
             ],
             "module": [
                 "technical_name", "path", "source_path", "org", "repo", "odoo_version", "is_new",

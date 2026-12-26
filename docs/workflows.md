@@ -142,7 +142,7 @@ source's `workflows:`). Besides `if`, `log`, `ai` and `apprise`, they have:
 
 The fix nodes only commit in a scratch worktree, so even the dry-run report (`/logs`) shows the
 real diffstat. `body` sees `changes` (`step`, `message`, `files` of each commit). Variables:
-`org`, `repo`, `odoo_version`, `project.{answers,base_image,template_behind,addons,repos,linters,exposed,missing_addons,lint_updates}`,
+`org`, `repo`, `odoo_version`, `project.{answers,base_image,template_behind,addons,repos,linters,exposed,missing_addons,lint_updates,news}`,
 `changes`, `ai.<node id>`, `file('rel/path')`. `after` isn't allowed on them.
 
 - "Missing" means: listed in `addons.yaml`, its repo is collected at this version and lacks the
@@ -162,6 +162,19 @@ real diffstat. `body` sees `changes` (`step`, `message`, `files` of each commit)
   fallback to a direct merge. A failure (no pipeline yet) is retried next run on the same open PR/MR.
 - Not covered: updating the copier template (it runs the template's tasks, i.e. foreign code) and
   dropping repos left empty in `repos.yaml`.
+
+- `project.news` is what the project's owner wasn't told yet: `ported` (names of its addons that
+  became installable at `next_version`, the next collected Odoo version, by name or OpenUpgrade rename),
+  `pending` (how many still aren't) and `advisories` (`id`, `package`, `fixed_in`, `summary`,
+  `modules`: known vulnerabilities of its pip pins, or of the Python dependencies its addons
+  declare). An `apprise` node that names it goes out per set of news instead of per commit, and
+  isn't sent when there are none. News pile up until one is sent (behind a closed `if`, past the
+  20 per job, or after a failure), and sending tells them all: use one such node per workflow. The first run, or a new
+  `next_version`, only takes note. Dry-run and live keep separate notes. See `project_alerts` in
+  `workflows.example.yaml`. An advisory published after an addon's dependency was collected isn't
+  noticed (those are checked when added); the project's own pins are checked every run. **Dry-run
+  reports go to `/logs`, which isn't filtered by workspace: project names and their
+  vulnerabilities show there.**
 
 ### Actions
 

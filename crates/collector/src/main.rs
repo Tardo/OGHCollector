@@ -36,6 +36,7 @@ mod migration;
 mod must_have;
 mod openupgrade;
 mod orm;
+mod project_news;
 mod project_workflow;
 mod pull_requests;
 mod pypi;

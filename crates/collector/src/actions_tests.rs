@@ -767,8 +767,12 @@ async fn run_project(
     let repos = f.repo_infos();
     let project = crate::doodba::Project::default();
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    let org = models::gh_organization::add(conn, "org").unwrap();
     let found = crate::project_workflow::FoundProject {
         repo: &repos[0],
+        gh_repo_id: models::gh_repository::add(conn, &org.id, "repo")
+            .unwrap()
+            .id,
         version_odoo: 180,
         branch: "18.0",
         project: &project,
@@ -917,4 +921,144 @@ nodes:
     let before = events(conn, "workflow").len();
     run_project(&f, conn, &wf, &["project_pr"], &forge, false).await;
     assert_eq!(events(conn, "workflow").len(), before);
+}
+
+/// Owners are told what's new once, whatever the project's commits, and nothing is lost on the way.
+#[tokio::test]
+async fn project_news_are_told_once_without_a_new_commit() {
+    use sqlitedb::models::doodba_project;
+    let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let failing = down.clone();
+    let (base, calls) =
+        serve(
+            move |_, _| match failing.load(std::sync::atomic::Ordering::SeqCst) {
+                true => json!({"__status": 500}),
+                false => json!({}),
+            },
+        )
+        .await;
+    let (f, _origin) = project_fixture("news");
+    let pool = f.db();
+    let conn = &mut pool.get().unwrap();
+    let forge = Forge::with(true, &base, None);
+    let wf = parse(
+        &"on: project
+nodes:
+  - {id: tell, type: apprise, url: BASE/notify/x, body: \"{{ project.news.next_version }}
+     {{ project.news.ported | join(',') }} {{ project.news.advisories | map(attribute='id') | join(',') }}
+     left {{ project.news.pending }}\"}
+"
+        .replace("BASE", base.trim_end_matches('/')),
+    );
+    let org = models::gh_organization::add(conn, "org").unwrap();
+    let repo = models::gh_repository::add(conn, &org.id, "repo")
+        .unwrap()
+        .id;
+    let module = |conn: &mut SqliteConnection, name: &str, version_odoo: u8, installable: bool| {
+        let info = models::module::ManifestInfo {
+            technical_name: name.to_string(),
+            source_path: name.to_string(),
+            name: name.to_string(),
+            version_odoo,
+            version_module: "1".to_string(),
+            installable,
+            git_org: "OCA".to_string(),
+            git_repo: "web".to_string(),
+            ..Default::default()
+        };
+        models::module::add(conn, &info).unwrap();
+    };
+    let project = |conn: &mut SqliteConnection, addons: &[&str], advisories: &[&str]| {
+        let advisories: Vec<Value> = advisories
+            .iter()
+            .map(|id| json!({"package": "p", "version": "1", "id": id, "fixed_in": "2", "summary": "s"}))
+            .collect();
+        let model = doodba_project::Model {
+            gh_repository_id: repo,
+            version_odoo: 180,
+            advisories: Value::from(advisories).to_string(),
+            ..Default::default()
+        };
+        let addons: Vec<_> = addons
+            .iter()
+            .map(|a| ("web".to_string(), a.to_string()))
+            .collect();
+        doodba_project::replace(conn, repo, 180, Some((&model, &addons))).unwrap();
+    };
+    let sent = || -> Vec<String> {
+        let calls = calls.lock().unwrap();
+        calls
+            .iter()
+            .map(|c| {
+                let body = c.2["body"].as_str().unwrap();
+                body.split_whitespace().collect::<Vec<_>>().join(" ")
+            })
+            .collect()
+    };
+    let live = &["apprise"][..];
+
+    // What's there the first time is no news, live or not.
+    module(conn, "old", 190, true);
+    for name in ["a", "b", "c"] {
+        module(conn, name, 180, true);
+    }
+    project(conn, &["a", "b", "old"], &["V1"]);
+    run_project(&f, conn, &wf, &[], &forge, false).await;
+    run_project(&f, conn, &wf, live, &forge, false).await;
+    assert!(sent().is_empty());
+    assert!(events(conn, "workflow").is_empty());
+
+    // Same commit, but one is ported and there's a new advisory. Not `b`: it can't be installed.
+    module(conn, "a", 190, true);
+    module(conn, "b", 190, false);
+    project(conn, &["a", "b", "old"], &["V1", "V2"]);
+    // A dry-run tells the log, once, and leaves the news for the live one.
+    for _ in 0..2 {
+        run_project(&f, conn, &wf, &[], &forge, false).await;
+    }
+    assert!(sent().is_empty());
+    assert_eq!(events(conn, "workflow").len(), 1);
+    // Sending fails: told again next time, and then never more.
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    run_project(&f, conn, &wf, live, &forge, false).await;
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..2 {
+        run_project(&f, conn, &wf, live, &forge, false).await;
+    }
+    assert_eq!(sent(), ["19.0 a V2 left 1"; 2]);
+
+    // Joining the project already ported is no news; joining it pending, and ported later, is.
+    module(conn, "d", 190, true);
+    project(conn, &["a", "b", "c", "d"], &["V1", "V2"]);
+    run_project(&f, conn, &wf, live, &forge, false).await;
+    assert_eq!(sent().len(), 2);
+    module(conn, "c", 190, true);
+    run_project(&f, conn, &wf, live, &forge, false).await;
+    assert_eq!(sent()[2..], ["19.0 c left 1"]);
+
+    // The shipped demo: an advisory goes at once.
+    let mut demo = oghworkflow::built_in()["project_alerts"].clone();
+    demo.enabled = Some(true);
+    demo.nodes[1].url = Some(format!("{base}notify/x"));
+    project(conn, &["a", "b", "c", "d"], &["V1", "V2", "V3"]);
+    // And one of a Python dependency two of its addons declare: told once, with both.
+    let python = models::dependency_type::get_by_name(conn, "python")
+        .unwrap()
+        .id;
+    for name in ["a", "b"] {
+        let id =
+            models::module::get_by_technical_name_odoo_version(conn, &[name.into()], &180)[0].id;
+        let dep = models::dependency_module::add(conn, &python, "lib==1", &id).unwrap();
+        models::dependency_osv::add(conn, &dep.id, "M1", "Bad thing", "").unwrap();
+    }
+    run_project(&f, conn, &demo, live, &forge, false).await;
+    assert_eq!(
+        sent()[3..],
+        ["- V3 in p: s Fixed in 2. - M1 in lib==1 (a, b): Bad thing"]
+    );
+
+    // An older next version appears: another start.
+    module(conn, "a", 185, true);
+    run_project(&f, conn, &wf, live, &forge, false).await;
+    assert_eq!(sent().len(), 4);
 }
