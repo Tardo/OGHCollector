@@ -2544,8 +2544,11 @@ msgstr "O seu módulo de Odoo ou o ORM non está indexado en {0}: pode terse eli
 msgid "no data"
 msgstr "sen datos"
 
-msgid "already in {0}"
-msgstr "xa está en {0}"
+msgid "already in {0}, still uses it"
+msgstr "xa está en {0}, aínda o usa"
+
+msgid "Modules already in {0} that no longer use them are left out."
+msgstr "Omítense os módulos que xa están en {0} e non os usan."
 
 msgid "None found."
 msgstr "Non se atopou ningún."

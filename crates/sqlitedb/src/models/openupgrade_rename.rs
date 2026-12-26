@@ -49,3 +49,22 @@ pub fn all(conn: &mut SqliteConnection) -> Vec<Model> {
         .load(conn)
         .expect("DB error in openupgrade_rename::all")
 }
+
+/// Renames on the way from one version to another, oldest first: what `follow` takes.
+pub fn between(conn: &mut SqliteConnection, from: i32, to: i32) -> Vec<Model> {
+    let mut renames = all(conn);
+    renames.retain(|r| from < r.version_odoo && r.version_odoo <= to);
+    renames.sort_by_key(|r| r.version_odoo);
+    renames
+}
+
+/// The name `name` ends up with after `renames` (its own when none applies).
+pub fn follow<'a>(renames: &'a [Model], name: &'a str) -> &'a str {
+    let (mut current, mut version) = (name, 0);
+    for r in renames {
+        if r.version_odoo > version && r.old_name == current {
+            (current, version) = (&r.new_name, r.version_odoo);
+        }
+    }
+    current
+}

@@ -64,3 +64,5 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
   isn't indexed at the target. The ORM's methods are read from odoo/odoo in every collector job, so a
   new Odoo version needs no manual update. A module that depends on none of the Odoo modules that had the symbol is flagged (a name
   match by chance, or a missing `depends`). Private methods, fields and views aren't covered.
+  `/migration` leaves out modules whose version at the target (under its name or the one
+  OpenUpgrade renamed or merged it into) no longer uses the symbol.

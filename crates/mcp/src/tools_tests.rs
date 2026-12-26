@@ -484,6 +484,7 @@ async fn missing_core_symbols_are_listed_and_filtered() {
                     "repository": "web",
                     "methods": [],
                     "at_target": true,
+                    "still_used": false,
                     "depends_on_core": "unknown",
                 }],
             }],

@@ -16,7 +16,8 @@
 //! Modules migrated under their own name are counted, never listed:
 //! thousands of rows nobody has to act on. `symbols`: the core models and
 //! public methods the `from` modules build on that Odoo's addons lack at `to`
-//! (`sqlitedb::models::symbol_impact`; absent, not proven to break).
+//! (`sqlitedb::models::symbol_impact`; absent, not proven to break), without
+//! the modules whose version at `to` no longer uses them.
 use crate::utils::pct;
 use oghutils::version::odoo_version_i32_to_string;
 use std::cmp::Reverse;
@@ -462,8 +463,10 @@ pub async fn route(
             all.into_iter()
                 .filter_map(|mut s| {
                     s.modules.retain(|m| {
-                        repo.as_deref()
-                            .is_none_or(|r| r == format!("{}/{}", m.org_name, m.repository))
+                        (!m.at_target || m.still_used)
+                            && repo
+                                .as_deref()
+                                .is_none_or(|r| r == format!("{}/{}", m.org_name, m.repository))
                     });
                     (!s.modules.is_empty()).then_some(s)
                 })

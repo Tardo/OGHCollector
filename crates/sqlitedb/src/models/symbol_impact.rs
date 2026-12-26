@@ -22,7 +22,7 @@ use serde::Serialize;
 
 use super::{module, openupgrade_rename, orm_method};
 
-const CORE_ORG: &str = "odoo";
+pub const CORE_ORG: &str = "odoo";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AffectedModule {
@@ -31,8 +31,11 @@ pub struct AffectedModule {
     pub repository: String,
     /// Core methods of a missing model it redefines (empty for a missing method).
     pub methods: Vec<String>,
-    /// The module exists at the target version too: its port probably dealt with this.
+    /// The module exists at the target version too, under its name or the one OpenUpgrade
+    /// renamed or merged it into: its port probably dealt with this.
     pub at_target: bool,
+    /// It is, and its version there still builds on the symbol: ported, but not dealt with.
+    pub still_used: bool,
     /// `yes` | `no` | `unknown`: it depends, directly or not, on one of the symbol's
     /// `core_modules` (`unknown`: not seen, but some dependency isn't indexed).
     pub depends_on_core: &'static str,
@@ -77,6 +80,13 @@ impl ClassRow {
             .split(',')
             .map(str::trim)
             .filter(|p| !p.is_empty())
+    }
+
+    /// Models it builds on: its parents, and the one it extends.
+    fn inherited(&self) -> BTreeSet<&str> {
+        self.parents()
+            .chain((!self.is_new_model).then_some(self.model_name.as_str()))
+            .collect()
     }
 }
 
@@ -286,26 +296,37 @@ pub fn missing_core_symbols(
     .into_iter()
     .map(|r| r.technical_name)
     .collect();
-    let mut renames = openupgrade_rename::all(conn);
-    renames.retain(|r| from < r.version_odoo && r.version_odoo <= to);
-    renames.sort_by_key(|r| r.version_odoo);
+    let renames = openupgrade_rename::between(conn, from, to);
     // Indexed at `to`, under its name or the one OpenUpgrade records.
     let indexed = |name: &String| {
-        let mut current = name.as_str();
-        let mut version = 0;
-        for r in &renames {
-            if r.version_odoo > version && r.old_name == current {
-                (current, version) = (&r.new_name, r.version_odoo);
-            }
-        }
-        core_at_to.contains(name) || core_at_to.contains(current)
+        core_at_to.contains(name) || core_at_to.contains(openupgrade_rename::follow(&renames, name))
     };
     let at_target: HashSet<String> = module::installable_everywhere(conn, to)
         .into_iter()
         .map(|m| m.technical_name)
         .collect();
 
+    let names_at_to = |name: &str| {
+        let new_name = openupgrade_rename::follow(&renames, name);
+        [name.to_string(), new_name.to_string()]
+    };
+
     let depends = Depends::load(conn, from);
+    // What each module builds on at `to`: (module, model, method; `None` = the model itself).
+    let mut used_at_to: HashSet<(String, String, Option<String>)> = HashSet::new();
+    for (class, methods) in load_classes(conn, to, false) {
+        let name = &class.technical_name;
+        for model in class.inherited() {
+            used_at_to.insert((name.clone(), model.to_string(), None));
+        }
+        if !class.is_new_model {
+            used_at_to.extend(
+                methods
+                    .into_iter()
+                    .map(|m| (name.clone(), class.model_name.clone(), Some(m))),
+            );
+        }
+    }
 
     // (model, method) -> (core modules, module (org, repository, name) -> redefined methods)
     type Users = BTreeMap<(String, String, String), BTreeSet<String>>;
@@ -316,11 +337,7 @@ pub fn missing_core_symbols(
             class.repository.clone(),
             class.technical_name.clone(),
         );
-        let inherited: BTreeSet<&str> = class
-            .parents()
-            .chain((!class.is_new_model).then_some(class.model_name.as_str()))
-            .collect();
-        for model in inherited {
+        for model in class.inherited() {
             let Some(created_by) = old.model_modules(model) else {
                 continue;
             };
@@ -362,13 +379,16 @@ pub fn missing_core_symbols(
                 true => "absent",
                 false => "no_data",
             },
-            model,
-            method,
             modules: users
                 .into_iter()
                 .map(
                     |((org_name, repository, technical_name), methods)| AffectedModule {
-                        at_target: at_target.contains(&technical_name),
+                        at_target: names_at_to(&technical_name)
+                            .iter()
+                            .any(|name| at_target.contains(name)),
+                        still_used: names_at_to(&technical_name).iter().any(|name| {
+                            used_at_to.contains(&(name.clone(), model.clone(), method.clone()))
+                        }),
                         depends_on_core: depends.on_any(&technical_name, &core_modules),
                         technical_name,
                         org_name,
@@ -378,6 +398,8 @@ pub fn missing_core_symbols(
                 )
                 .collect(),
             core_modules: core_modules.into_iter().collect(),
+            model,
+            method,
         })
         .collect();
     // Stable: ties stay by name.
@@ -608,6 +630,38 @@ mod tests {
             },
         );
         assert_eq!(found, expected);
+
+        // Ported, but redefining it still.
+        let still_used = |conn: &mut SqliteConnection| {
+            let found = missing_core_symbols(conn, 180, 190).unwrap();
+            let s = found.iter().find(|s| s.model == "purchase.order").unwrap();
+            s.modules[0].still_used
+        };
+        assert!(!still_used(conn));
+        let port = class(
+            "purchase.order",
+            false,
+            &["purchase.order"],
+            &["button_done"],
+        );
+        add(conn, "OCA", "po_x", 190, "2", &[port]);
+        assert!(still_used(conn));
+
+        // Ported under the name OpenUpgrade records.
+        let contract_x = |conn: &mut SqliteConnection| {
+            let found = missing_core_symbols(conn, 180, 190).unwrap();
+            let s = found.iter().find(|s| s.model == "hr.contract").unwrap();
+            (s.modules[0].at_target, s.modules[0].still_used)
+        };
+        assert_eq!(contract_x(conn), (false, false));
+        let renames = [("hr_contract", "hr"), ("contract_x", "version_x")]
+            .map(|(old, new)| (old.to_string(), new.to_string(), false));
+        openupgrade_rename::replace_for_version(conn, 190, &renames).unwrap();
+        add(conn, "OCA", "version_x", 190, "1", &[]);
+        assert_eq!(contract_x(conn), (true, false));
+        let port = class("hr.contract", false, &["hr.contract"], &[]);
+        add(conn, "OCA", "version_x", 190, "2", &[port]);
+        assert_eq!(contract_x(conn), (true, true));
 
         // The ORM not collected at the target: its methods can't be told from gone ones.
         orm_method::replace_for_version(conn, 190, &[]).unwrap();

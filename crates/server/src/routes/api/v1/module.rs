@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use diesel::sqlite::SqliteConnection;
 use oghutils::license::LicenseReport;
 use oghutils::version::odoo_version_i32_to_string;
-use sqlitedb::models::symbol_impact::{missing_core_symbols, MissingSymbol};
+use sqlitedb::models::symbol_impact::{missing_core_symbols, MissingSymbol, CORE_ORG};
 use sqlitedb::{models, Pool};
 
 use crate::config::SERVER_CONFIG;
@@ -141,7 +141,7 @@ pub struct ModuleMissingSymbolResponse {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct ModuleMissingSymbolsResponse {
     pub to_version: String,
-    /// The module exists there too.
+    /// The module exists there too, under its name or the one OpenUpgrade records.
     pub at_target: bool,
     pub symbols: Vec<ModuleMissingSymbolResponse>,
 }
@@ -301,7 +301,7 @@ pub struct ModuleFullInfoResponse {
     pub security_minor: Vec<ModuleSecurityWarningResponse>,
     pub migration_considerations: Vec<ModuleMigrationConsiderationResponse>,
     /// Against the next indexed Odoo version. `None`: can't be told (no later version, Odoo's
-    /// addons not indexed, not installable or not the module's current version).
+    /// addons not indexed, not installable, not the module's current version, or Odoo's own module).
     pub missing_core_symbols: Option<ModuleMissingSymbolsResponse>,
     /// Modules (same Odoo version, any repository) that declare this module
     /// as an Odoo dependency.
@@ -461,7 +461,7 @@ fn get_module_missing_symbols(
     org: &str,
     repo: &str,
 ) -> Option<ModuleMissingSymbolsResponse> {
-    if !module.installable {
+    if !module.installable || org == CORE_ORG {
         return None;
     }
     let to = models::module::get_odoo_versions(conn)
@@ -487,11 +487,13 @@ fn get_module_missing_symbols(
             })
         })
         .collect();
+    let renames = models::openupgrade_rename::between(conn, module.version_odoo, to);
+    let new_name = models::openupgrade_rename::follow(&renames, &module.technical_name);
     Some(ModuleMissingSymbolsResponse {
         to_version: odoo_version_i32_to_string(to),
         at_target: models::module::get_by_technical_name_odoo_version(
             conn,
-            std::slice::from_ref(&module.technical_name),
+            &[module.technical_name.clone(), new_name.to_string()],
             &(to as u8),
         )
         .iter()
@@ -1008,5 +1010,7 @@ mod missing_symbols_tests {
         // Another snapshot than the analyzed one, and no later version.
         assert!(ask("sale_x", 120, Some("0")).is_none());
         assert!(ask("sale_demo", 180, None).is_none());
+        // Odoo's own modules aren't judged: "none missing" would be false.
+        assert!(ask("sale", 120, None).is_none());
     }
 }

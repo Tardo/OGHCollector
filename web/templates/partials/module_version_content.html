@@ -5,6 +5,7 @@
    models / required_by (up to 500 rows) for versions nobody looks at. #}
 {% set repo_files = module.git | repo_files %}
 {% set git_folder_url = repo_files ~ '/tree/' ~ module.odoo_version ~ '/' ~ module.source_path %}
+{% set missing = module.missing_core_symbols %}
 <section class="module-summary" aria-label="{{ 'Summary'|t }}">
 {% if HEALTH_SCORE_ENABLED and module.health %}{% set h = module.health %}
     <div class="stat-card module-health">
@@ -64,6 +65,7 @@
         <span>{% set _i265 %}<b>{{ module.models | length }}</b>{% endset %}{{ "{0} model{1}"|t(_i265, (module.models | length != 1 and 's' or '')) }}</span>
         <span>{% set _i266 %}<b>{{ module.views | length }}</b>{% endset %}{{ "{0} view{1}"|t(_i266, (module.views | length != 1 and 's' or '')) }}</span>
         <span>{% set _i267 %}<b>{{ module.controllers | length }}</b>{% endset %}{{ "{0} HTTP endpoint{1}"|t(_i267, (module.controllers | length != 1 and 's' or '')) }}</span>
+        {% if missing %}<span>{{ "Core symbols missing in {0}"|t((missing.to_version)) }}: <b>{{ missing.symbols | length }}</b></span>{% endif %}
     </div>
 </section>
 {# Findings pane: one tab per kind, each with its count. Security and
@@ -73,7 +75,6 @@
 {% set sec_minor = module.security_minor or [] %}
 {% set n_sec = (module.security_warnings | length) + (sec_minor | length) %}
 {% set n_lic = lr.findings | length %}
-{% set missing = module.missing_core_symbols %}
 {% set n_notes = module.migration_considerations | length %}
 {% set n_missing = missing and (missing.symbols | length) or 0 %}
 {% set n_mig = n_notes + n_missing %}

@@ -1,4 +1,5 @@
 // Copyright Alexandre D. Díaz
+import * as bootstrap from 'bootstrap/dist/js/bootstrap.bundle.js';
 import {registerComponent} from 'mirlo';
 import '@scss/pages/module.scss';
 import LazyTabs, {fetchIntoPane} from '@app/components/lazy-tabs';
@@ -205,6 +206,12 @@ class ModulePage extends LazyTabs {
     const container = this.query('.module-favorite-actions');
     if (container) {
       initFavoriteActions(container);
+    }
+    // `#version-19.0` opens that tab (the server renders the newest one).
+    const tab = document.getElementById(`${window.location.hash.slice(1)}-tab`);
+    if (tab?.closest('#versions-tab')) {
+      // Not click(): main.mjs, which loads Bootstrap, may not have run yet.
+      bootstrap.Tab.getOrCreateInstance(tab).show();
     }
   }
 
