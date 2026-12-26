@@ -286,6 +286,13 @@ diesel::table! {
 }
 
 diesel::table! {
+    module_skipped_file (module_id, file) {
+        module_id -> BigInt,
+        file -> Text,
+    }
+}
+
+diesel::table! {
     module_version (id) {
         id -> BigInt,
         module_id -> BigInt,
@@ -415,6 +422,7 @@ diesel::joinable!(module_migration_note -> module_version (module_version_id));
 diesel::joinable!(module_model -> module_version (module_version_id));
 diesel::joinable!(module_record -> module_version (module_version_id));
 diesel::joinable!(module_security_warning -> module_version (module_version_id));
+diesel::joinable!(module_skipped_file -> module (module_id));
 diesel::joinable!(module_view -> module_version (module_version_id));
 diesel::joinable!(pull_request_module -> pull_request (pull_request_id));
 
@@ -444,6 +452,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     module_model_method,
     module_record,
     module_security_warning,
+    module_skipped_file,
     module_version,
     module_view,
     oca_must_have,

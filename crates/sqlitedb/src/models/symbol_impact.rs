@@ -9,16 +9,20 @@
 //! code. A method still inherited (a mixin, `base`, or the ORM: `orm_method`) isn't absent. When
 //! the core module that had the symbol isn't indexed at the target, not even under the name
 //! OpenUpgrade gives it, the answer is `no_data`; so is a method's while the target's ORM hasn't been
-//! collected. A module that doesn't depend on any core module that
-//! had the symbol is listed too, but told apart (`depends_on_core`): a mere name match, or a missing
-//! `depends`. Private methods aren't collected, so not covered.
+//! collected, and every symbol's while some Odoo module there awaits analysis or fails it (it may be
+//! the one that has it now; `pending_core_analysis` names them). A file of the
+//! core module that couldn't be parsed there (`skipped_files`) only makes that module's symbols
+//! `no_data`. `providers` names the other addons that create a missing model at the target,
+//! whatever the status. A module that doesn't depend on any core module that had the symbol is
+//! listed too, but told apart (`depends_on_core`): a mere name match, or a missing `depends`. Private
+//! methods aren't collected, so not covered.
 //!
 //! On a workspace pool the modules listed are the workspace's; Odoo's side is read from `main.*`.
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Bool, Integer, Nullable, Text};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{module, openupgrade_rename, orm_method};
 
@@ -41,16 +45,42 @@ pub struct AffectedModule {
     pub depends_on_core: &'static str,
 }
 
+/// A Python file of an Odoo module that couldn't be read: it may define the symbol.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, QueryableByName)]
+pub struct SkippedFile {
+    #[diesel(sql_type = Text)]
+    pub technical_name: String,
+    /// Relative to the module's folder.
+    #[diesel(sql_type = Text)]
+    pub file: String,
+}
+
+/// An addon that isn't Odoo's and creates a model.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, QueryableByName)]
+pub struct Provider {
+    #[diesel(sql_type = Text)]
+    pub org_name: String,
+    #[diesel(sql_type = Text)]
+    pub repository: String,
+    #[diesel(sql_type = Text)]
+    pub technical_name: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MissingSymbol {
     pub model: String,
     /// `None`: the whole model is missing.
     pub method: Option<String>,
     /// `absent` | `no_data` (a core module that had it, or for a method the ORM, isn't
-    /// indexed at the target).
+    /// indexed at the target, one of its files there couldn't be parsed, or some Odoo
+    /// module there awaits re-analysis).
     pub status: &'static str,
     /// Odoo's modules that had it at the base version.
     pub core_modules: Vec<String>,
+    /// Other addons (any workspace) that create the missing model at the target. Empty for a method.
+    pub providers: Vec<Provider>,
+    /// Files of `core_modules` (by their name there) that couldn't be parsed at the target.
+    pub skipped_files: Vec<SkippedFile>,
     pub modules: Vec<AffectedModule>,
 }
 
@@ -102,6 +132,14 @@ struct MethodRow {
 struct NameRow {
     #[diesel(sql_type = Text)]
     technical_name: String,
+}
+
+#[derive(QueryableByName)]
+struct ProviderRow {
+    #[diesel(sql_type = Text)]
+    model_name: String,
+    #[diesel(embed)]
+    provider: Provider,
 }
 
 #[derive(QueryableByName)]
@@ -268,10 +306,15 @@ impl Core {
     }
 }
 
-/// Models the addons that aren't Odoo's create at one version, in any workspace.
-fn created_elsewhere(conn: &mut SqliteConnection, version_odoo: i32) -> HashSet<String> {
-    diesel::sql_query(
-        "SELECT DISTINCT mm.model_name AS technical_name FROM main.module AS m \
+/// Models the addons that aren't Odoo's create at one version, in any workspace, and which do.
+fn created_elsewhere(
+    conn: &mut SqliteConnection,
+    version_odoo: i32,
+) -> HashMap<String, BTreeSet<Provider>> {
+    let mut models: HashMap<String, BTreeSet<Provider>> = HashMap::new();
+    for row in diesel::sql_query(
+        "SELECT DISTINCT mm.model_name, org.name AS org_name, repo.name AS repository, \
+         m.technical_name FROM main.module AS m \
          INNER JOIN main.gh_repository AS repo ON repo.id = m.gh_repository_id \
          INNER JOIN main.gh_organization AS org ON org.id = repo.gh_organization_id \
          INNER JOIN module_version AS v ON v.module_id = m.id AND v.version_module = m.version_module \
@@ -280,11 +323,64 @@ fn created_elsewhere(conn: &mut SqliteConnection, version_odoo: i32) -> HashSet<
     )
     .bind::<Integer, _>(version_odoo)
     .bind::<Text, _>(CORE_ORG)
-    .load::<NameRow>(conn)
+    .load::<ProviderRow>(conn)
     .expect("DB error in symbol_impact::created_elsewhere")
+    {
+        models
+            .entry(row.model_name)
+            .or_default()
+            .insert(row.provider);
+    }
+    models
+}
+
+/// Odoo's modules at a version whose stored analysis is of older rules, or that have none (not
+/// done yet, or failed): what they have may not be extracted, so nothing is `absent` meanwhile.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PendingAnalysis {
+    pub count: usize,
+    /// The first ones by name, `PENDING_SHOWN` at most.
+    pub modules: Vec<String>,
+}
+
+/// Enough to name the ones that keep failing; during a re-analysis it's most of Odoo.
+const PENDING_SHOWN: usize = 20;
+
+pub fn pending_core_analysis(conn: &mut SqliteConnection, version_odoo: i32) -> PendingAnalysis {
+    // % 1000: the collector's stamp adds 1000s for the analyses a workflow doesn't run.
+    let mut modules: Vec<String> = diesel::sql_query(
+        "SELECT m.technical_name FROM main.module AS m \
+         INNER JOIN main.gh_repository AS repo ON repo.id = m.gh_repository_id \
+         INNER JOIN main.gh_organization AS org ON org.id = repo.gh_organization_id \
+         WHERE m.version_odoo = ? AND org.name = ? AND m.analysis_version % 1000 < ? \
+         ORDER BY m.technical_name",
+    )
+    .bind::<Integer, _>(version_odoo)
+    .bind::<Text, _>(CORE_ORG)
+    .bind::<Integer, _>(module::ANALYSIS_VERSION)
+    .load::<NameRow>(conn)
+    .expect("DB error in symbol_impact::pending_core_analysis")
     .into_iter()
     .map(|r| r.technical_name)
-    .collect()
+    .collect();
+    let count = modules.len();
+    modules.truncate(PENDING_SHOWN);
+    PendingAnalysis { count, modules }
+}
+
+fn skipped_core_files(conn: &mut SqliteConnection, version_odoo: i32) -> Vec<SkippedFile> {
+    diesel::sql_query(
+        "SELECT m.technical_name, s.file FROM module_skipped_file AS s \
+         INNER JOIN main.module AS m ON m.id = s.module_id \
+         INNER JOIN main.gh_repository AS repo ON repo.id = m.gh_repository_id \
+         INNER JOIN main.gh_organization AS org ON org.id = repo.gh_organization_id \
+         WHERE m.version_odoo = ? AND org.name = ? AND m.installable \
+         ORDER BY m.technical_name, s.file",
+    )
+    .bind::<Integer, _>(version_odoo)
+    .bind::<Text, _>(CORE_ORG)
+    .load(conn)
+    .expect("DB error in symbol_impact::skipped_core_files")
 }
 
 /// Missing core symbols of the modules at `from`, judged at `to`; most affected modules first.
@@ -320,6 +416,8 @@ fn judge(
     if old.0.is_empty() || new.0.is_empty() {
         return None;
     }
+    let pending = pending_core_analysis(conn, to).count > 0;
+    let skipped_at_to = skipped_core_files(conn, to);
     let orm_at_to = orm_method::names(conn, to);
     let core_at_to: HashSet<String> = diesel::sql_query(
         "SELECT m.technical_name FROM main.module AS m \
@@ -358,7 +456,7 @@ fn judge(
         let name = &class.technical_name;
         for model in class.inherited() {
             // Taken over by another addon: it's there.
-            if created_elsewhere.contains(model) {
+            if created_elsewhere.contains_key(model) {
                 continue;
             }
             used_at_to.insert((name.clone(), model.to_string(), None));
@@ -391,7 +489,7 @@ fn judge(
                 (!defined_by.is_empty()).then_some((method, defined_by))
             });
             if !new.0.contains_key(model) {
-                if leftover && created_elsewhere.contains(model) {
+                if leftover && created_elsewhere.contains_key(model) {
                     continue;
                 }
                 found
@@ -425,8 +523,19 @@ fn judge(
             if leftover {
                 had_it.extend(core_modules.iter().flat_map(|name| names_at_to(name)));
             }
+            let names: BTreeSet<String> = core_modules
+                .iter()
+                .flat_map(|name| names_at_to(name))
+                .collect();
+            let skipped_files: Vec<SkippedFile> = skipped_at_to
+                .iter()
+                .filter(|s| names.contains(&s.technical_name))
+                .cloned()
+                .collect();
             MissingSymbol {
-                status: match core_modules.iter().all(indexed)
+                status: match !pending
+                    && skipped_files.is_empty()
+                    && core_modules.iter().all(indexed)
                     && (method.is_none() || !orm_at_to.is_empty())
                 {
                     true => "absent",
@@ -451,6 +560,16 @@ fn judge(
                     )
                     .collect(),
                 core_modules: core_modules.into_iter().collect(),
+                providers: match method {
+                    None => created_elsewhere
+                        .get(&model)
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                        .collect(),
+                    Some(_) => Vec::new(),
+                },
+                skipped_files,
                 model,
                 method,
             }
@@ -465,7 +584,9 @@ fn judge(
 mod tests {
     use super::*;
     use crate::models::module_code_analysis::{MethodAnalysisInfo, ModelAnalysisInfo};
-    use crate::models::{dependency_module, dependency_type, module_model, module_version};
+    use crate::models::{
+        dependency_module, dependency_type, module_model, module_skipped_file, module_version,
+    };
     use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
 
     const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../../migrations");
@@ -512,7 +633,7 @@ mod tests {
         .unwrap();
         let v = module_version::get_or_create(conn, &m.id, version_module).unwrap();
         module_model::replace_for_module(conn, &m.id, &v.id, models).unwrap();
-        module::set_analysis_version(conn, &m.id, 1).unwrap();
+        module::set_analysis_version(conn, &m.id, module::ANALYSIS_VERSION).unwrap();
         m.id
     }
 
@@ -737,6 +858,61 @@ mod tests {
         add(conn, "OCA", "hr_contract", 190, "1", &[model]);
         assert_eq!(leftover(conn), [po]);
         assert_eq!(contract_x(conn), (true, false));
+
+        // Who has a model now, named without changing what's known of Odoo's side.
+        let model = class("membership.line", true, &[], &[]);
+        add(conn, "OCA", "membership", 190, "1", &[model]);
+        let found = missing_core_symbols(conn, 180, 190).unwrap();
+        let now_in: Vec<_> = found
+            .iter()
+            .map(|s| {
+                let names: Vec<_> = s.providers.iter().map(|p| &p.technical_name[..]).collect();
+                (&s.model[..], s.status, names)
+            })
+            .collect();
+        assert_eq!(
+            now_in,
+            [
+                ("hr.contract", "absent", vec!["hr_contract"]),
+                ("purchase.order", "absent", vec![]),
+                ("membership.line", "no_data", vec!["membership"]),
+            ]
+        );
+
+        // The rules moved on: nothing is absent until all of Odoo's modules there catch up.
+        let statuses = |conn: &mut SqliteConnection| -> Vec<_> {
+            let found = missing_core_symbols(conn, 180, 190).unwrap();
+            found.iter().map(|s| s.status).collect()
+        };
+        let stamp_core = |conn: &mut SqliteConnection, name: &str, stamp: i32| {
+            diesel::sql_query(
+                "UPDATE module SET analysis_version = ? WHERE technical_name = ? AND version_odoo = 190",
+            )
+            .bind::<Integer, _>(stamp)
+            .bind::<Text, _>(name)
+            .execute(conn)
+            .unwrap();
+        };
+        stamp_core(conn, "base", module::ANALYSIS_VERSION - 1);
+        assert_eq!(statuses(conn), ["no_data"; 3]);
+        assert_eq!(pending_core_analysis(conn, 190).modules, ["base"]);
+        // Same rules, a workflow without the security analysis.
+        stamp_core(conn, "base", 1000 + module::ANALYSIS_VERSION);
+        assert_eq!(statuses(conn), ["absent", "absent", "no_data"]);
+
+        // A file that couldn't be parsed: only its module's symbols are in doubt, followed
+        // through the rename (hr_contract -> hr).
+        let hr = module::get_by_technical_name_odoo_version(conn, &["hr".to_string()], &190)[0].id;
+        module_skipped_file::replace_for_module(conn, &hr, &["models/hr.py".to_string()]).unwrap();
+        for s in missing_core_symbols(conn, 180, 190).unwrap() {
+            let files: Vec<_> = s.skipped_files.iter().map(|f| &f.file[..]).collect();
+            match &s.model[..] {
+                "hr.contract" => assert_eq!((s.status, files), ("no_data", vec!["models/hr.py"])),
+                "purchase.order" => assert_eq!((s.status, files), ("absent", vec![])),
+                _ => assert!(files.is_empty()),
+            }
+        }
+        module_skipped_file::replace_for_module(conn, &hr, &[]).unwrap();
 
         // The ORM not collected at the target: its methods can't be told from gone ones.
         orm_method::replace_for_version(conn, 190, &[]).unwrap();

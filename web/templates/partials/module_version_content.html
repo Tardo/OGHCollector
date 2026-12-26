@@ -88,10 +88,13 @@
         <li class="nav-item{{ extra_class }}" role="presentation"><button class="nav-link{{ first == key and ' active' or '' }}{{ not count and ' disabled' or '' }}" id="{{ fid }}-{{ key }}-tab" data-bs-toggle="pill" data-bs-target="#{{ fid }}-{{ key }}" type="button" role="tab" aria-controls="{{ fid }}-{{ key }}" aria-selected="{{ first == key and 'true' or 'false' }}"><span class="material-icons" aria-hidden="true">{{ icon }}</span> {{ label }} {{ caller() }}</button></li>
 {% endmacro %}
 {% macro source_link(item) %}{% if item.file %} &middot; <a href="{{ repo_files ~ '/blob/' ~ module.odoo_version ~ '/' ~ module.source_path ~ '/' ~ item.file }}{% if item.line %}#L{{ item.line }}{% endif %}" target="_blank" rel="noopener noreferrer">{{ "source"|t }}</a>{% endif %}{% endmacro %}
+{% macro pending_note(pending, at) %}{% if pending.count %}<p class="small text-body-secondary">{{ "Nothing is confirmed as gone: {0} Odoo modules at {1} have no current analysis (pending, or it fails)."|t((pending.count), (at)) }} {{ pending.modules | join(', ') }}{% if pending.count > pending.modules | length %}&hellip;{% endif %}</p>{% endif %}{% endmacro %}
 {% macro symbol_items(symbols, at) %}
                 {% for s in symbols %}
                 <li><code>{{ s.model }}{% if s.method %}.{{ s.method }}(){% endif %}</code> &mdash; {% if s.method %}{{ "method"|t }}{% else %}{{ "whole model"|t }}{% endif %}, {{ "Odoo module"|t }}: {{ s.core_modules | join(', ') }}{% if s.redefined_methods %} &middot; {{ "redefines"|t }} {% for m in s.redefined_methods %}<code>{{ m }}()</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
-                    {%- if s.status == 'no_data' %} <span class="badge text-bg-warning" title="{{ "Its Odoo module or the ORM isn't indexed at {0}: it may have been removed or not collected"|t((at)) }}">{{ "no data"|t }}</span>{% endif %}
+                    {%- if s.providers %} &middot; {{ "now in"|t }} {% for p in s.providers %}<a href="/module/{{ p.org_name | urlencode }}/{{ p.technical_name | urlencode }}#version-{{ at }}" title="{{ p.org_name }}/{{ p.repository }}">{{ p.org_name }}/{{ p.technical_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+                    {%- if s.status == 'no_data' %} <span class="badge text-bg-warning" title="{{ "Its Odoo module or the ORM isn't indexed at {0}, or their analysis there is pending or incomplete: it may have been removed or not collected"|t((at)) }}">{{ "no data"|t }}</span>{% endif %}
+                    {%- if s.skipped_files %} <small class="text-body-secondary">{{ "not parsed:"|t }} {% for f in s.skipped_files %}<code>{{ f.technical_name }}/{{ f.file }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</small>{% endif %}
                     {%- if s.depends_on_core == 'no' %} <span class="badge text-bg-warning" title="{{ "It doesn't depend on any Odoo module that had it: same name by chance, or a dependency missing in its manifest"|t }}">{{ "doesn't depend on {0}"|t((s.core_modules | join(', '))) }}</span>
                     {%- elif s.depends_on_core == 'unknown' %} <span class="badge text-bg-warning" title="{{ "Not found among its dependencies, but some of them aren't indexed"|t }}">{{ "unconfirmed dependency"|t }}</span>{% endif %}</li>
                 {% endfor %}
@@ -130,6 +133,7 @@
             <ul>
                 {{ symbol_items(leftover.symbols, module.odoo_version) }}
             </ul>
+            {{ pending_note(leftover.pending_analysis, module.odoo_version) }}
             <p class="small text-body-secondary">{{ "Odoo had them in {0}, and this version of the module still uses them. A missing model normally stops it from loading; a redefined method may be dead code, or the module's own by now."|t((leftover.from_version)) }} <a href="/about#migration">{{ "Methodology"|t }}</a></p>
             {% endif %}
             {% if n_missing %}
@@ -137,6 +141,7 @@
             <ul>
                 {{ symbol_items(missing.symbols, missing.to_version) }}
             </ul>
+            {{ pending_note(missing.pending_analysis, missing.to_version) }}
             <p class="small text-body-secondary">{% if missing.at_target %}{{ "The module is already in {0}, where this is probably solved."|t((missing.to_version)) }} {% endif %}{{ "Missing does not mean the module breaks: a redefined method may just be dead code. Private methods, fields and views are not covered."|t }} <a href="/migration?from={{ module.odoo_version | urlencode }}&amp;to={{ missing.to_version | urlencode }}#symbols">{{ "All modules, {0} → {1}"|t((module.odoo_version), (missing.to_version)) }}</a></p>
             {% endif %}
             {% if n_notes %}

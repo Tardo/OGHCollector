@@ -32,7 +32,8 @@ use diesel::sqlite::SqliteConnection;
 use oghutils::license::LicenseReport;
 use oghutils::version::odoo_version_i32_to_string;
 use sqlitedb::models::symbol_impact::{
-    leftover_core_symbols, missing_core_symbols, MissingSymbol, CORE_ORG,
+    leftover_core_symbols, missing_core_symbols, pending_core_analysis, MissingSymbol,
+    PendingAnalysis, Provider, SkippedFile, CORE_ORG,
 };
 use sqlitedb::{models, Pool};
 
@@ -133,9 +134,14 @@ pub struct ModuleMigrationConsiderationResponse {
 pub struct ModuleMissingSymbolResponse {
     pub model: String,
     pub method: Option<String>,
-    /// "absent" / "no_data" (the Odoo module that had it, or the ORM, isn't indexed there).
+    /// "absent" / "no_data" (the Odoo module that had it, or the ORM, isn't indexed there, or
+    /// Odoo's modules there await re-analysis).
     pub status: String,
     pub core_modules: Vec<String>,
+    /// Other addons that create the missing model there.
+    pub providers: Vec<Provider>,
+    /// Files of `core_modules` that couldn't be parsed there: they may define it.
+    pub skipped_files: Vec<SkippedFile>,
     pub redefined_methods: Vec<String>,
     /// "yes" / "no" / "unknown": it depends on one of `core_modules`.
     pub depends_on_core: String,
@@ -146,6 +152,8 @@ pub struct ModuleMissingSymbolsResponse {
     pub to_version: String,
     /// The module exists there too, under its name or the one OpenUpgrade records.
     pub at_target: bool,
+    /// Odoo's modules at that version without a current analysis: why nothing is "absent".
+    pub pending_analysis: PendingAnalysis,
     pub symbols: Vec<ModuleMissingSymbolResponse>,
 }
 
@@ -153,6 +161,8 @@ pub struct ModuleMissingSymbolsResponse {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct ModuleLeftoverSymbolsResponse {
     pub from_version: String,
+    /// Odoo's modules at that version without a current analysis: why nothing is "absent".
+    pub pending_analysis: PendingAnalysis,
     pub symbols: Vec<ModuleMissingSymbolResponse>,
 }
 
@@ -490,6 +500,8 @@ fn own_symbols(
                 method: s.method.clone(),
                 status: s.status.to_string(),
                 core_modules: s.core_modules.clone(),
+                providers: s.providers.clone(),
+                skipped_files: s.skipped_files.clone(),
                 redefined_methods: own.methods.clone(),
                 depends_on_core: own.depends_on_core.to_string(),
             })
@@ -513,6 +525,7 @@ fn get_module_leftover_symbols(
     let all = all_missing_core_symbols(conn, from, module.version_odoo, true)?;
     Some(ModuleLeftoverSymbolsResponse {
         from_version: odoo_version_i32_to_string(from),
+        pending_analysis: pending_core_analysis(conn, module.version_odoo),
         symbols: own_symbols(&all, module, org, repo),
     })
 }
@@ -543,6 +556,7 @@ fn get_module_missing_symbols(
         )
         .iter()
         .any(|m| m.installable),
+        pending_analysis: pending_core_analysis(conn, to),
         symbols,
     })
 }
@@ -1037,7 +1051,7 @@ mod missing_symbols_tests {
                 ..Default::default()
             };
             module_model::replace_for_module(&mut write, &m.id, &v.id, &[class]).unwrap();
-            module::set_analysis_version(&mut write, &m.id, 1).unwrap();
+            module::set_analysis_version(&mut write, &m.id, module::ANALYSIS_VERSION).unwrap();
         }
         let mut conn = pool.get().unwrap();
         let mut read = pool.get().unwrap();

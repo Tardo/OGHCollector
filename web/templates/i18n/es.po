@@ -2544,8 +2544,17 @@ msgstr "método"
 msgid "whole model"
 msgstr "modelo entero"
 
-msgid "Its Odoo module or the ORM isn't indexed at {0}: it may have been removed or not collected"
-msgstr "Su módulo de Odoo o el ORM no está indexado en {0}: puede haberse eliminado o no haberse recolectado"
+msgid "Its Odoo module or the ORM isn't indexed at {0}, or their analysis there is pending or incomplete: it may have been removed or not collected"
+msgstr "Su módulo de Odoo o el ORM no está indexado en {0}, o su análisis ahí está pendiente o incompleto: puede haberse eliminado o no haberse recolectado"
+
+msgid "now in"
+msgstr "ahora en"
+
+msgid "not parsed:"
+msgstr "sin analizar:"
+
+msgid "Nothing is confirmed as gone: {0} Odoo modules at {1} have no current analysis (pending, or it fails)."
+msgstr "No se confirma ninguna ausencia: {0} módulos de Odoo en {1} no tienen un análisis actual (pendiente, o falla)."
 
 msgid "no data"
 msgstr "sin datos"

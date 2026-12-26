@@ -359,17 +359,16 @@ impl Engine {
             "security" => {
                 let ctx = ctx.module();
                 let (found, category) = (ctx.found, ctx.manifest(analyzer)?.category.clone());
-                let analysis = ctx.analysis(analyzer);
-                ctx.security = Some(security::analyze_module(
-                    &found.technical_name,
-                    &category,
-                    analysis,
-                ));
+                ctx.security = ctx.analysis(analyzer).map(|analysis| {
+                    security::analyze_module(&found.technical_name, &category, analysis)
+                });
             }
             "migration_notes" => {
                 let ctx = ctx.module();
                 let version = ctx.found.version_odoo;
-                ctx.notes = Some(migration::analyze_module(version, ctx.analysis(analyzer)));
+                ctx.notes = ctx
+                    .analysis(analyzer)
+                    .map(|analysis| migration::analyze_module(version, analysis));
             }
             "store_module" => store_module(ctx.module(), conn, analyzer)?,
             "osv" => check_osv(ctx.module(), conn, deps.pypi).await,
@@ -852,6 +851,8 @@ pub struct ModuleCtx<'f, 'a> {
     committers: Option<HashMap<String, CommitterActivity>>,
     folder_size: Option<u64>,
     analysis: Option<ModuleAnalysisInfo>,
+    /// It was tried and failed: the module is stored as not analyzed.
+    analysis_failed: bool,
     security: Option<Vec<SecurityWarningInfo>>,
     notes: Option<Vec<MigrationConsiderationInfo>>,
     /// Python dependencies `store_module` added (`dependency_module` id).
@@ -878,6 +879,7 @@ impl<'f, 'a> ModuleCtx<'f, 'a> {
             committers: None,
             folder_size: None,
             analysis: None,
+            analysis_failed: false,
             security: None,
             notes: None,
             added_python: Vec::new(),
@@ -922,11 +924,22 @@ impl<'f, 'a> ModuleCtx<'f, 'a> {
         Ok(self.manifest.as_ref().expect("just read"))
     }
 
-    /// The code analysis, run the first time it's needed.
-    fn analysis(&mut self, analyzer: &OGHCollectorAnalyzer) -> &ModuleAnalysisInfo {
-        let path = &self.found.path;
-        self.analysis
-            .get_or_insert_with(|| analyzer.analyze_module_source(path))
+    /// The code analysis, run the first time it's needed. `None`: it failed.
+    fn analysis(&mut self, analyzer: &OGHCollectorAnalyzer) -> Option<&ModuleAnalysisInfo> {
+        if self.analysis.is_none() && !self.analysis_failed {
+            let path = &self.found.path;
+            match analyzer.analyze_module_source(path) {
+                Ok(analysis) => self.analysis = Some(analysis),
+                Err(err) => {
+                    log::warn!(
+                        "Module source analysis failed for {}: {err}",
+                        path.display()
+                    );
+                    self.analysis_failed = true;
+                }
+            }
+        }
+        self.analysis.as_ref()
     }
 
     /// What conditions and templates see. Sections no node computed are null.
@@ -1320,6 +1333,7 @@ fn store_module(
         models::module_record::replace_for_module(conn, id, version_id, &analysis.records).unwrap();
         models::module_controller::replace_for_module(conn, id, version_id, &analysis.controllers)
             .unwrap();
+        models::module_skipped_file::replace_for_module(conn, id, &analysis.skipped_files).unwrap();
         if let Some(warnings) = &ctx.security {
             // Every finding is stored; minor ones also leave an event, only
             // when new for this version snapshot (re-analysis doesn't re-log).
@@ -1385,6 +1399,10 @@ fn store_module(
             models::module_migration_note::replace_for_module(conn, id, version_id, notes).unwrap();
         }
         let _ = models::module::set_analysis_version(conn, id, ctx.stamp);
+    } else if ctx.analysis_failed {
+        // What's stored is of older code, or nothing: tried again next run, and
+        // `symbol_impact` names the module meanwhile.
+        let _ = models::module::set_analysis_version(conn, &module.id, 0);
     }
 
     if manifest.version_odoo != f.version_odoo && manifest.installable {
@@ -1787,6 +1805,72 @@ mod tests {
             "new=false unchanged=true",
         ];
         assert_eq!(probes(conn), expect.map(|e| format!("m {e}")));
+    }
+
+    #[test]
+    fn a_failed_analysis_is_stored_as_none() {
+        let f = crate::golden::Fixture::new("failed-analysis");
+        f.write(
+            "m/__manifest__.py",
+            "{'name': 'M', 'version': '18.0.1.0.0'}",
+        );
+        f.commit("one");
+        let pool = f.db();
+        let conn = &mut pool.get().unwrap();
+        let org = models::gh_organization::add(conn, "org").unwrap();
+        models::gh_repository::add(conn, &org.id, "repo").unwrap();
+        let analyzer = OGHCollectorAnalyzer::new(&180);
+        let repo = &f.repo_infos()[0];
+        let path = f.repo.join("m");
+        let found = Found {
+            repo,
+            source_path: "m".to_string(),
+            git: analyzer.get_git_info(&path).unwrap(),
+            stored: None,
+            technical_name: "m".to_string(),
+            manifest_file: "__manifest__.py".to_string(),
+            version_odoo: 180,
+            path,
+        };
+        let mut store = |failed: bool| {
+            let mut ctx = ModuleCtx::new(&found, analyzer::ANALYSIS_VERSION);
+            ctx.analysis_failed = failed;
+            ctx.analysis(&analyzer);
+            store_module(&mut ctx, conn, &analyzer).unwrap();
+            models::module::get_by_technical_name_odoo_version(conn, &["m".to_string()], &180)[0]
+                .analysis_version
+        };
+        assert_eq!(store(false), analyzer::ANALYSIS_VERSION);
+        assert_eq!(store(true), 0);
+    }
+
+    #[tokio::test]
+    async fn files_that_cannot_be_parsed_are_recorded() {
+        let f = crate::golden::Fixture::new("skipped-files");
+        f.write(
+            "m/__manifest__.py",
+            "{'name': 'M', 'version': '18.0.1.0.0'}",
+        );
+        f.write("m/models/old.py", "print 'x'\n");
+        f.write("m/models/new.py", "x = 1\n");
+        f.commit("one");
+        let pool = f.db();
+        let conn = &mut pool.get().unwrap();
+        let defs = with_built_in(&HashMap::new());
+        let skipped = |conn: &mut SqliteConnection| -> Vec<String> {
+            use diesel::prelude::*;
+            use sqlitedb::schema::module_skipped_file::dsl;
+            dsl::module_skipped_file
+                .select(dsl::file)
+                .load(conn)
+                .unwrap()
+        };
+        probe_run(&f, conn, &defs, &[DEFAULT]).await;
+        assert_eq!(skipped(conn), ["models/old.py"]);
+        f.write("m/models/old.py", "print('x')\n");
+        f.commit("two");
+        probe_run(&f, conn, &defs, &[DEFAULT]).await;
+        assert!(skipped(conn).is_empty());
     }
 
     #[tokio::test]

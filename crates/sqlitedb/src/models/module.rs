@@ -10,7 +10,8 @@ use crate::utils::date::get_sqlite_utc_now;
 use super::{
     author, gh_organization, gh_repository, maintainer, module_author,
     module_code_analysis::ModuleAnalysisInfo, module_committer, module_committer_period,
-    module_maintainer, module_model, module_record, module_version, module_view, system_event,
+    module_maintainer, module_model, module_record, module_skipped_file, module_version,
+    module_view, system_event,
 };
 use oghutils::version::odoo_version_u8_to_string;
 
@@ -1312,6 +1313,7 @@ pub fn delete_outdated(
         module_model::delete_by_module_id(conn, stale_id)?;
         module_view::delete_by_module_id(conn, stale_id)?;
         module_record::delete_by_module_id(conn, stale_id)?;
+        module_skipped_file::replace_for_module(conn, stale_id, &[])?;
         module_version::delete_by_module_id(conn, stale_id)?;
     }
 
@@ -1715,8 +1717,14 @@ pub fn add(conn: &mut SqliteConnection, module_info: &ManifestInfo) -> QueryResu
     .ok_or_else(|| diesel::result::Error::NotFound)
 }
 
-/// Stamps which version of the collector's analysis rules produced this
-/// module's stored analysis (see collector::analyzer::ANALYSIS_VERSION).
+/// Version of the collector's analysis rules: its Python extractor (`ANALYZER_PY_SRC`) plus the
+/// judging in collector::security and collector::migration. Stored per module, so a module is
+/// re-analyzed when this changes even if its branch never gets another commit. Bump it whenever any
+/// of those three change. Here because server and mcp must know which stored analyses are outdated
+/// from the moment they're deployed.
+pub const ANALYSIS_VERSION: i32 = 8;
+
+/// Stamps which `ANALYSIS_VERSION` produced this module's stored analysis (0: none, or it failed).
 pub fn set_analysis_version(
     conn: &mut SqliteConnection,
     module_id: &i64,

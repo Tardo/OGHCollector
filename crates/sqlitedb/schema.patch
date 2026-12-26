@@ -271,8 +271,8 @@ diff --git a/schema.rs b/schema.rs
          message -> Text,
          xml_id -> Nullable<Text>,
          module_version_id -> BigInt,
-@@ -284,23 +284,23 @@
-         line -> Nullable<Integer>,
+@@ -291,23 +291,23 @@
+         file -> Text,
      }
  }
  
@@ -297,7 +297,7 @@ diff --git a/schema.rs b/schema.rs
          model -> Nullable<Text>,
          inherit_xml_id -> Nullable<Text>,
          view_type -> Nullable<Text>,
-@@ -336,16 +336,16 @@
+@@ -343,16 +343,16 @@
          name -> Text,
      }
  }
@@ -316,7 +316,7 @@ diff --git a/schema.rs b/schema.rs
          last_message_at -> Nullable<Text>,
          head_sha -> Nullable<Text>,
          author -> Nullable<Text>,
-@@ -355,53 +355,53 @@
+@@ -362,53 +362,53 @@
          analysis_version -> Integer,
      }
  }

@@ -463,7 +463,7 @@ async fn missing_core_symbols_are_listed_and_filtered() {
                 ..Default::default()
             };
             module_model::replace_for_module(&mut conn, &m.id, &v.id, &[class]).unwrap();
-            module::set_analysis_version(&mut conn, &m.id, 1).unwrap();
+            module::set_analysis_version(&mut conn, &m.id, module::ANALYSIS_VERSION).unwrap();
         }
     }
     let found = json_of(ask(json!({"technical_name": "web_widget_demo"})).await);
@@ -473,11 +473,14 @@ async fn missing_core_symbols_are_listed_and_filtered() {
             "from_version": "17.0",
             "to_version": "18.0",
             "analysis_available": true,
+            "pending_analysis": {"count": 0, "modules": []},
             "symbols": [{
                 "model": "sale.cancel",
                 "method": null,
                 "status": "absent",
                 "core_modules": ["sale"],
+                "providers": [],
+                "skipped_files": [],
                 "modules": [{
                     "technical_name": "web_widget_demo",
                     "org_name": "OCA",

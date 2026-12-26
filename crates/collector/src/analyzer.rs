@@ -6,7 +6,7 @@
 //! emits raw `migration_facts`/`security_facts` (no judging) plus views/models/records/controllers;
 //! records carry `demo` (their file is in the manifest's `demo`/`demo_xml`, read with
 //! `ast.literal_eval`: PR heads are untrusted).
-//! `ANALYSIS_VERSION` is stored per module (`module.analysis_version`) and is part of the "skip
+//! `ANALYSIS_VERSION` (defined in `sqlitedb::models::module`) is stored per module (`module.analysis_version`) and is part of the "skip
 //! unchanged module" test, so **bump it whenever the extractor, `security.rs` or `migration.rs`
 //! change** — otherwise modules without new commits keep stale findings. An `#[ignore]`d
 //! `calibrate` test runs every rule over real checkouts (`OGH_CALIBRATE=<dir>[:<dir>]
@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use std::process::ExitStatus;
 
 use oghutils::version::OdooVersion;
+pub use sqlitedb::models::module::ANALYSIS_VERSION;
 use sqlitedb::models::module::{CommitterActivity, ManifestInfo};
 use sqlitedb::models::module_code_analysis::ModuleAnalysisInfo;
 
@@ -2007,6 +2008,8 @@ def analyze_module(module_path):
     controllers = []
     migration_facts = []
     security_facts = []
+    # Python files whose models couldn't be read: unknown, not missing.
+    skipped_files = []
     for dirpath, dirnames, filenames in os.walk(module_path):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for filename in filenames:
@@ -2023,13 +2026,19 @@ def analyze_module(module_path):
                     with open(full_path, "r", encoding="utf-8", errors="replace") as fh:
                         source = fh.read()
                 except OSError:
+                    skipped_files.append(rel_path)
                     continue
                 try:
                     tree = ast.parse(source)
-                except (SyntaxError, ValueError):
+                except (SyntaxError, ValueError, RecursionError, MemoryError):
+                    skipped_files.append(rel_path)
                     continue
                 lines = source.splitlines()
-                models.extend(_safe(_analyze_python_source, tree))
+                found = _safe(_analyze_python_source, tree, default=False)
+                if found is False:
+                    skipped_files.append(rel_path)
+                else:
+                    models.extend(found)
                 controllers.extend(_safe(_analyze_controllers, tree, rel_path))
                 migration_facts.extend(_safe(_analyze_migration_facts, tree, rel_path))
                 security_facts.extend(_safe(_analyze_sql_injection, tree, rel_path, lines))
@@ -2085,6 +2094,7 @@ def analyze_module(module_path):
             "controllers": controllers,
             "migration_facts": migration_facts,
             "security_facts": security_facts,
+            "skipped_files": sorted(skipped_files),
         }
     )
 "##;
@@ -2143,12 +2153,6 @@ def load(path):
         Err(err) => Err(err.to_string()),
     }
 }
-
-/// Version of the analysis rules: ANALYZER_PY_SRC plus the judging in
-/// collector::security and collector::migration. Stored per module, so a
-/// module is re-analyzed when this changes even if its branch never gets
-/// another commit. Bump it whenever any of those three change.
-pub const ANALYSIS_VERSION: i32 = 8;
 
 #[derive(Debug, Default)]
 pub struct GitInfo {
@@ -2565,7 +2569,7 @@ impl OGHCollectorAnalyzer {
     pub(crate) fn analyze_module_source(
         &self,
         module_path: &std::path::Path,
-    ) -> ModuleAnalysisInfo {
+    ) -> Result<ModuleAnalysisInfo, String> {
         let result = Python::attach(|py| -> PyResult<String> {
             let src = CString::new(ANALYZER_PY_SRC)
                 .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
@@ -2579,19 +2583,8 @@ impl OGHCollectorAnalyzer {
             let module_path_str = module_path.to_string_lossy().to_string();
             analyze_fn.call1((module_path_str,))?.extract()
         });
-        match result {
-            Ok(json_str) => serde_json::from_str(&json_str).unwrap_or_else(|err| {
-                log::warn!("Failed to parse module analysis JSON: {err}");
-                ModuleAnalysisInfo::default()
-            }),
-            Err(err) => {
-                log::warn!(
-                    "Module source analysis failed for {}: {err}",
-                    module_path.display()
-                );
-                ModuleAnalysisInfo::default()
-            }
-        }
+        let json = result.map_err(|err| err.to_string())?;
+        serde_json::from_str(&json).map_err(|err| err.to_string())
     }
 
     /// The module folders of a repo's read paths, in name order (the same run
@@ -3032,7 +3025,7 @@ class PartnerKindController(http.Controller):
         .unwrap();
 
         let analyzer = OGHCollectorAnalyzer::new(&17u8);
-        let result = analyzer.analyze_module_source(&dir);
+        let result = analyzer.analyze_module_source(&dir).unwrap();
 
         fs::remove_dir_all(&dir).unwrap();
 
@@ -3435,7 +3428,7 @@ def migrate(cr, version):
         .unwrap();
 
         let analyzer = OGHCollectorAnalyzer::new(&160u8);
-        let result = analyzer.analyze_module_source(&dir);
+        let result = analyzer.analyze_module_source(&dir).unwrap();
 
         // The normal file's facts survive...
         let kinds: Vec<&str> = result
@@ -3679,7 +3672,9 @@ def helpers(data, cmd):
         )
         .unwrap();
 
-        let result = OGHCollectorAnalyzer::new(&170u8).analyze_module_source(&dir);
+        let result = OGHCollectorAnalyzer::new(&170u8)
+            .analyze_module_source(&dir)
+            .unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
         let mut found: Vec<(String, String)> = result
@@ -3848,7 +3843,9 @@ class Ctrl(http.Controller):
 "#,
         )
         .unwrap();
-        let result = OGHCollectorAnalyzer::new(&200u8).analyze_module_source(&dir);
+        let result = OGHCollectorAnalyzer::new(&200u8)
+            .analyze_module_source(&dir)
+            .unwrap();
         fs::remove_dir_all(&dir).unwrap();
         let mut found: Vec<(String, String)> = result
             .security_facts
@@ -3968,7 +3965,9 @@ def normalize(src):
 "#,
         )
         .unwrap();
-        let result = OGHCollectorAnalyzer::new(&110u8).analyze_module_source(&dir);
+        let result = OGHCollectorAnalyzer::new(&110u8)
+            .analyze_module_source(&dir)
+            .unwrap();
         fs::remove_dir_all(&dir).unwrap();
         let mut found: Vec<(String, String)> = result
             .security_facts
@@ -4053,7 +4052,7 @@ def normalize(src):
                         .ok()
                 });
             let category = manifest.map(|m| m.category).unwrap_or_default();
-            let a = analyzer.analyze_module_source(dir);
+            let a = analyzer.analyze_module_source(dir).unwrap();
             if a.views.is_empty()
                 && a.models.is_empty()
                 && a.records.is_empty()

@@ -24,7 +24,7 @@
   alone does not establish sensitive-file or database exposure, and module names are not used to
   guess a running Odoo version.
 
-Each module stores the `ANALYSIS_VERSION` (`crates/collector/src/analyzer.rs`) its findings were
+Each module stores the `ANALYSIS_VERSION` (`crates/sqlitedb/src/models/module.rs`) its findings were
 computed with (and which analyses ran, see [Workflows](workflows.md)); bump it whenever the extractor
 or the security/migration rules change, and the next collector run re-analyzes every module, even
 those whose branch gets no new commits. To force a
@@ -61,7 +61,11 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
   modules inherit, and the public methods they redefine, that Odoo's own addons no longer have at the
   target version. "Missing" is not "breaks": a redefined method may be dead code. Methods inherited
   from a mixin or the ORM don't count; "no data" means the Odoo module that had it, or the ORM,
-  isn't indexed at the target. The ORM's methods are read from odoo/odoo in every collector job, so a
+  isn't indexed at the target, or that some Odoo module there has no current analysis (pending after an
+  `ANALYSIS_VERSION` bump, or it fails): `pending_analysis` counts and names them.
+  A Python file that can't be parsed (Python 2 syntax in Odoo 10.0 and older) is recorded, and only
+  the symbols of its module become "no data" (`skipped_files`). A missing model that another addon creates at the target links to it
+  (`providers`, e.g. OCA's `membership` in 19.0). The ORM's methods are read from odoo/odoo in every collector job, so a
   new Odoo version needs no manual update. A module that depends on none of the Odoo modules that had the symbol is flagged (a name
   match by chance, or a missing `depends`). Private methods, fields and views aren't covered.
   The module page also warns when a version still uses what Odoo dropped since the previous one

@@ -171,4 +171,7 @@ pub struct ModuleAnalysisInfo {
     // built by string formatting, eval/pickle/shell sinks, ...).
     #[serde(default)]
     pub security_facts: Vec<MigrationFactInfo>,
+    /// Python files that couldn't be read: what they define is unknown.
+    #[serde(default)]
+    pub skipped_files: Vec<String>,
 }

@@ -397,6 +397,9 @@ pub struct MissingCoreSymbolsResult {
     /// false: Odoo's own addons aren't indexed at one of the versions, so
     /// the empty list says nothing.
     pub analysis_available: bool,
+    /// Odoo's modules at `to_version` without a current analysis: while there are any, no symbol
+    /// is `absent`.
+    pub pending_analysis: models::symbol_impact::PendingAnalysis,
     pub symbols: Vec<models::symbol_impact::MissingSymbol>,
 }
 
@@ -1469,7 +1472,11 @@ impl OghMcp {
                         the indexed code, NOT that the module is proven to break: inheriting a \
                         missing model normally prevents loading, but a redefined method may be \
                         dead code. `no_data` means a core module that had it (or, for a \
-                        method, the ORM) isn't indexed at the target. `at_target`: the module already exists there, \
+                        method, the ORM) isn't indexed at the target, or some of Odoo's modules \
+                        there have no current analysis (`pending_analysis` names them), \
+                        or a file of that core module there couldn't be parsed (`skipped_files`). `providers`: other addons (e.g. OCA's) that \
+                        create the missing model at the target, a likely new dependency. \
+                        `at_target`: the module already exists there, \
                         under its name or the one OpenUpgrade renamed or merged it into; \
                         `still_used`: and its version there still uses the symbol. \
                         `depends_on_core` no: it doesn't depend on any of `core_modules`, so \
@@ -1493,7 +1500,7 @@ impl OghMcp {
             ));
         }
         let pool = self.pool.clone();
-        let found = tokio::task::spawn_blocking(move || {
+        let (found, pending_analysis) = tokio::task::spawn_blocking(move || {
             let mut conn = pool
                 .get()
                 .expect("failed to get a DB connection from the pool");
@@ -1514,7 +1521,8 @@ impl OghMcp {
             if let Some(symbols) = &mut found {
                 symbols.retain(|s| is(&params.model, &s.model) && !s.modules.is_empty());
             }
-            found
+            let pending = models::symbol_impact::pending_core_analysis(&mut conn, i32::from(to));
+            (found, pending)
         })
         .await
         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
@@ -1522,6 +1530,7 @@ impl OghMcp {
             from_version: odoo_version_u8_to_string(&from),
             to_version: odoo_version_u8_to_string(&to),
             analysis_available: found.is_some(),
+            pending_analysis,
             symbols: found.unwrap_or_default(),
         })
     }

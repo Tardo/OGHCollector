@@ -36,7 +36,9 @@ use crate::routes::module::pick_compare_versions;
 use crate::utils::get_minijinja_context;
 use crate::workspace::OwnAreaPool;
 
-use sqlitedb::models::symbol_impact::{missing_core_symbols, MissingSymbol};
+use sqlitedb::models::symbol_impact::{
+    missing_core_symbols, pending_core_analysis, MissingSymbol, PendingAnalysis,
+};
 use sqlitedb::{models, Pool};
 
 #[derive(Debug, Serialize, Clone)]
@@ -140,6 +142,8 @@ pub struct MigrationData {
     pub repos: Vec<MigrationRepo>,
     /// `None`: can't be told (backwards, or Odoo's addons not indexed).
     pub symbols: Option<Vec<MissingSymbol>>,
+    /// Odoo's modules at `to` without a current analysis: why no symbol is `absent`.
+    pub pending_analysis: PendingAnalysis,
 }
 
 fn parse_versions(list: Option<&str>) -> HashSet<i32> {
@@ -396,6 +400,7 @@ pub fn compute_migration_data(
         modules,
         repos,
         symbols: missing_core_symbols(conn, from, to),
+        pending_analysis: pending_core_analysis(conn, to),
     }
 }
 

@@ -481,7 +481,7 @@ fn analyze_module(
         .map_err(warn)
         .ok()?;
     let name = dir.rsplit('/').next().unwrap_or(dir);
-    let analysis = c.analyzer.analyze_module_source(&path);
+    let analysis = c.analyzer.analyze_module_source(&path).map_err(warn).ok()?;
     let category = manifest["category"].as_str().unwrap_or_default();
     let base = base_findings(conn, c, name, is_new);
     let security: Vec<Value> = security::analyze_module(name, category, &analysis)
