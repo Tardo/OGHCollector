@@ -32,7 +32,11 @@ def load(root):
                     continue
                 with warnings.catch_warnings():
                     warnings.simplefilter('ignore')
-                    tree = ast.parse(src)
+                    try:
+                        tree = ast.parse(src)
+                    except SyntaxError:
+                        # Up to 10.0 it has Python 2's `except X, e:` (a syntax error before Python 3.14)
+                        tree = ast.parse(re.sub(r'(?m)^(\\s*except\\b.+?),\\s*(\\w+)\\s*:', r'\\1 as \\2:', src))
                 names.update(
                     stmt.name
                     for node in tree.body
@@ -100,7 +104,9 @@ mod tests {
              class BaseModel(metaclass=MetaModel):\n    \
                  _name = None\n    \
                  @api.model\n    \
-                 def write(self, vals): pass\n    \
+                 def write(self, vals):\n        \
+                     try: pass\n        \
+                     except (KeyError, ValueError), e: pass\n    \
                  def _write(self): pass\n    \
                  def browse(self): pass\n\
              class Model(BaseModel):\n    \
