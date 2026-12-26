@@ -83,6 +83,20 @@ pub fn get_names(conn: &mut SqliteConnection, module_id: &i64, dep_type_id: &i64
     .collect()
 }
 
+/// Every Python requirement of every module, with its row's id.
+pub fn python_requirements(conn: &mut SqliteConnection) -> Vec<(String, i64)> {
+    use crate::schema::{dependency, dependency_type};
+    dependency_module::table
+        .inner_join(dependency::table.on(dependency::id.eq(dependency_module::dependency_id)))
+        .inner_join(
+            dependency_type::table.on(dependency_type::id.eq(dependency::dependency_type_id)),
+        )
+        .filter(dependency_type::name.eq("python"))
+        .select((dependency::name, dependency_module::id))
+        .load(conn)
+        .expect("DB error in dependency_module::python_requirements")
+}
+
 pub fn add(
     conn: &mut SqliteConnection,
     dep_type_id: &i64,

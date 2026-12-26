@@ -36,6 +36,7 @@ mod migration;
 mod must_have;
 mod openupgrade;
 mod orm;
+mod osv;
 mod project_news;
 mod project_workflow;
 mod pull_requests;
@@ -601,6 +602,11 @@ async fn main() {
         odoo_ver,
     )
     .await;
+
+    // Before the projects: their workflows tell what this finds.
+    if engine.has("osv") {
+        osv::recheck(&mut conn, &pypi_client).await;
+    }
 
     doodba::collect(
         &mut conn,

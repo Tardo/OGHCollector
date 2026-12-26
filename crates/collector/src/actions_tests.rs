@@ -26,7 +26,9 @@ type Calls = Arc<Mutex<Vec<(String, String, Value)>>>;
 /// A local HTTP server answering `respond(method, path)`, recording every
 /// request (method, path, JSON body). Its base URL ends with `/`. An answer
 /// with `"__status": N` goes out with that status.
-async fn serve(respond: impl Fn(&str, &str) -> Value + Send + Sync + 'static) -> (String, Calls) {
+pub(crate) async fn serve(
+    respond: impl Fn(&str, &str) -> Value + Send + Sync + 'static,
+) -> (String, Calls) {
     let calls: Calls = Arc::default();
     let (recorded, respond) = (calls.clone(), Arc::new(respond));
     let app = axum::Router::new().fallback(

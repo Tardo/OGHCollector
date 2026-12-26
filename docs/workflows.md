@@ -81,7 +81,7 @@ sources:
 | `security` | [Security rules](reports.md) over that analysis | `next` |
 | `migration_notes` | Migration notes for the collected version | `next` |
 | `store_module` | Stores the module with what the workflow computed (a section it didn't compute keeps its stored data), its dependencies, and logs the usual events | `next` |
-| `osv` | Known vulnerabilities of the pinned Python dependencies `store_module` just added | `next` |
+| `osv` | Known vulnerabilities of the pinned Python dependencies `store_module` just added. While a source has this node, a job also asks again about every stored one, every 6h at most, since advisories are published (or withdrawn) later | `next` |
 | `log` | An event in `/logs`: `event` type (default `workflow`), `severity` (`info`, `success`, `warning`, `error`) and a `message` template | `next`, `event`, `severity`, `message` |
 | `ai` | Asks an AI; the answer is `ai.<node id>` for the nodes after it. Outward: see [Actions](#actions) | `next`, `provider`, `model`, `prompt`, `system`, `url`, `api_key_env`, `max_tokens`, `timeout` |
 | `pr_open` | Opens a PR/MR with one commit, the `patch` template (a unified diff, e.g. `{{ ai.fix }}`), on the module's version branch. Outward | `next`, `title`, `body`, `patch` |
@@ -171,8 +171,7 @@ real diffstat. `body` sees `changes` (`step`, `message`, `files` of each commit)
   isn't sent when there are none. News pile up until one is sent (behind a closed `if`, past the
   20 per job, or after a failure), and sending tells them all: use one such node per workflow. The first run, or a new
   `next_version`, only takes note. Dry-run and live keep separate notes. See `project_alerts` in
-  `workflows.example.yaml`. An advisory published after an addon's dependency was collected isn't
-  noticed (those are checked when added); the project's own pins are checked every run. **Dry-run
+  `workflows.example.yaml`. **Dry-run
   reports go to `/logs`, which isn't filtered by workspace: project names and their
   vulnerabilities show there.**
 

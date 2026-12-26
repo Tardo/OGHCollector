@@ -51,11 +51,9 @@ use oghutils::version::odoo_version_i32_to_string;
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
 use fs_extra::dir::get_size;
 use minijinja::Environment;
-use regex::Regex;
 use serde_json::{json, Value};
 use sqlitedb::models::module::{CommitterActivity, ManifestInfo, Model as Module};
 use sqlitedb::models::module_code_analysis::ModuleAnalysisInfo;
@@ -73,7 +71,7 @@ use crate::gitclient::{git_run, PullRequestInfo, RepoInfo};
 use crate::project_news;
 use crate::project_workflow::{FoundProject, ProjectCtx};
 use crate::pypi::PypiClient;
-use crate::{migration, review, secrets, security};
+use crate::{migration, osv, review, secrets, security};
 
 pub use oghworkflow::{validate, Node, Workflow, ACTIONS, DEFAULT};
 // Jobs load workflows in layers (`config::load_workflows`); tests start from
@@ -200,6 +198,13 @@ impl Engine {
     /// Whether any workflow runs on `trigger`.
     pub fn runs(&self, trigger: &str) -> bool {
         self.workflows.iter().any(|(_, wf)| wf.on == trigger)
+    }
+
+    /// Whether any workflow has a node of this type.
+    pub fn has(&self, kind: &str) -> bool {
+        self.workflows
+            .iter()
+            .any(|(_, wf)| wf.nodes.iter().any(|n| n.kind == kind))
     }
 
     /// Runs the `module` workflows over one module.
@@ -1500,42 +1505,12 @@ fn sync_dependencies(
 /// Known vulnerabilities (PyPI/OSV) of the pinned Python dependencies
 /// `store_module` just added. A PyPI hiccup only skips that dependency.
 async fn check_osv(ctx: &ModuleCtx<'_, '_>, conn: &mut SqliteConnection, pypi: &PypiClient) {
-    static PIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([^><=]+).+?([^><=]+)$").unwrap());
     for (dep_id, requirement) in &ctx.added_python {
-        if !requirement.contains("==") && !requirement.contains('<') {
-            continue;
-        }
-        let Some(caps) = PIN.captures(requirement) else {
-            log::warn!("Can't parse python dependency '{requirement}'. Skipping OSV check...");
-            continue;
-        };
-        let package = caps.get(1).map_or("", |m| m.as_str()).trim().to_string();
-        let mut version = caps.get(2).map_or("", |m| m.as_str()).trim().to_string();
-        if !requirement.contains("<=") && requirement.contains('<') {
-            match pypi.get_nearest_version(&package, &version).await {
-                Ok(Some(nearest)) => version = nearest,
-                Ok(None) => {
-                    log::info!(
-                        "No valid release version found for '{requirement}': '{package}' ({version}). Skipping..."
-                    );
-                    continue;
-                }
-                Err(err) => {
-                    log::warn!("Can't query PyPI for '{package}': {err}. Skipping OSV check...");
-                    continue;
-                }
-            }
-        }
-        let vulns = match pypi.vulnerabilities(&package, &version).await {
-            Ok(vulns) => vulns,
+        match osv::vulnerabilities(pypi, requirement).await {
+            Ok(found) => osv::store(conn, *dep_id, &found.unwrap_or_default()),
             Err(err) => {
-                log::warn!("Can't query PyPI for '{package}': {err}. Skipping OSV check...");
-                continue;
+                log::warn!("Can't query PyPI for '{requirement}': {err}. Skipping OSV check...")
             }
-        };
-        for vuln in vulns {
-            models::dependency_osv::add(conn, dep_id, &vuln.id, &vuln.details, &vuln.fixed_in)
-                .unwrap();
         }
     }
 }

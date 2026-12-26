@@ -111,6 +111,20 @@ pub fn get_osv_info(conn: &mut SqliteConnection) -> Vec<DependencyModuleOSVInfo>
     .expect("DB error in dependency_osv::get_osv_info")
 }
 
+/// Drops the advisories of a module's dependency that aren't in `osv_ids`.
+pub fn keep_only(
+    conn: &mut SqliteConnection,
+    dep_mod_id: i64,
+    osv_ids: &[&str],
+) -> QueryResult<usize> {
+    diesel::delete(
+        dependency_osv::table
+            .filter(dependency_osv::dependency_module_id.eq(dep_mod_id))
+            .filter(dependency_osv::osv_id.ne_all(osv_ids)),
+    )
+    .execute(conn)
+}
+
 pub fn add(
     conn: &mut SqliteConnection,
     dep_mod_id: &i64,

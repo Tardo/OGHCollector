@@ -11,12 +11,19 @@ pub struct Vulnerability {
 #[derive(Debug)]
 pub struct PypiClient {
     client: reqwest::Client,
+    base: String,
 }
 
 impl PypiClient {
     pub fn new() -> Self {
-        let client = crate::gitclient::http_client();
-        Self { client }
+        Self::with_base("https://pypi.python.org/pypi")
+    }
+
+    pub fn with_base(base: &str) -> Self {
+        Self {
+            client: crate::gitclient::http_client(),
+            base: base.to_string(),
+        }
     }
 
     async fn request(
@@ -25,9 +32,9 @@ impl PypiClient {
         version: Option<&str>,
     ) -> Result<reqwest::Response, reqwest::Error> {
         let full_url = if let Some(ver) = version {
-            format!("https://pypi.python.org/pypi/{package}/{ver}/json")
+            format!("{}/{package}/{ver}/json", self.base)
         } else {
-            format!("https://pypi.python.org/pypi/{package}/json")
+            format!("{}/{package}/json", self.base)
         };
         let res = self
             .client
@@ -57,15 +64,19 @@ impl PypiClient {
         Ok(res)
     }
 
-    /// The advisories of `package` `version` (PyPI's `vulnerabilities`).
+    /// The advisories of `package` `version` (PyPI's `vulnerabilities`); `None` = the answer has
+    /// no such list (an unknown release, an error), which isn't "no advisories".
     pub async fn vulnerabilities(
         &self,
         package: &str,
         version: &str,
-    ) -> Result<Vec<Vulnerability>, reqwest::Error> {
+    ) -> Result<Option<Vec<Vulnerability>>, reqwest::Error> {
         let info = self.get_package_info(package, Some(version)).await?;
-        let vulns = info["vulnerabilities"].as_array().into_iter().flatten();
-        Ok(vulns
+        let Some(vulns) = info["vulnerabilities"].as_array() else {
+            return Ok(None);
+        };
+        let vulns = vulns
+            .iter()
             .filter_map(|vuln| {
                 Some(Vulnerability {
                     id: vuln["id"].as_str()?.to_string(),
@@ -79,7 +90,8 @@ impl PypiClient {
                         .join(", "),
                 })
             })
-            .collect())
+            .collect();
+        Ok(Some(vulns))
     }
 
     pub async fn get_nearest_version(

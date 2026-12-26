@@ -557,7 +557,8 @@ async fn advisories(
         let key = (package.to_lowercase(), version.clone());
         if !seen.contains_key(&key) {
             let found = match pypi.vulnerabilities(&package, &version).await {
-                Ok(vulns) => Some(
+                // No list in the answer: what was stored stands, like a failure.
+                Ok(vulns) => vulns.map(|vulns| {
                     vulns
                         .into_iter()
                         .map(|v| Advisory {
@@ -567,8 +568,8 @@ async fn advisories(
                             id: v.id,
                             fixed_in: v.fixed_in,
                         })
-                        .collect(),
-                ),
+                        .collect()
+                }),
                 Err(err) => {
                     log::warn!("Can't query PyPI for '{package}=={version}', keeping what was stored: {err}");
                     None

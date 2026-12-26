@@ -11,9 +11,6 @@
 //! news pile up. The first time, or when the next version changes, everything is known: a silent
 //! start instead of a hundred "news". One set of news per workflow: after a first notification
 //! sent them, a second one in the same run that fails isn't retried.
-//!
-//! Limit: an addon's dependencies are only checked when they're added (`workflow::check_osv`), so
-//! an advisory published later for them isn't seen; the project's own pins are asked every run.
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
