@@ -8,6 +8,7 @@ import {
   showDragPanelError,
   isYamlFile,
 } from '@app/utils/drag-panel-processing';
+import {fillSourcePicker, pickedSource} from '@app/utils/source-picker';
 import {renderLicenseReview} from '@app/utils/license-review';
 import '@scss/components/doodba-dependency-resolver.scss';
 import {t} from '@app/utils/i18n';
@@ -94,6 +95,28 @@ class DoodbaDependencyResolver extends Component {
   onStart() {
     super.onStart();
     this.#fillOdooVersionsSearchOptions();
+    const source = pickedSource();
+    if (source) {
+      // Its own version, even one no longer collected; changing either re-resolves.
+      const select = this.#el_search_select_ver;
+      if (![...select.options].some(o => o.value === source.version)) {
+        select.add(new Option(source.version));
+      }
+      select.value = source.version;
+      const resolve = () => this.#resolveSource(source);
+      select.addEventListener('change', resolve);
+      this.#el_include_core.addEventListener('change', resolve);
+      this.queryId('source_picker').style.display = 'none';
+      resolve();
+      return;
+    }
+    if (source === null) {
+      showDragPanelError(
+        this.#el_drag_panel,
+        t('That pack is not saved in this browser.'),
+      );
+    }
+    fillSourcePicker(id => this.queryId(id), '/doodba/dependency-resolver');
   }
 
   onDragEnter(ev) {
@@ -132,7 +155,8 @@ class DoodbaDependencyResolver extends Component {
     this.#el_result_repos.value = repos_data;
     this.#el_result_pip.value = pip_data;
     this.#el_result_bin.value = bin_data;
-    this.#el_drag_panel.style.display = 'none';
+    this.queryId('source_picker').style.display = 'none';
+    this.queryId('doodba_dep_resolver_file').style.display = 'none';
     this.#el_result.style.display = '';
     this.#el_save.style.display = '';
   }
@@ -147,7 +171,9 @@ class DoodbaDependencyResolver extends Component {
   #makeYaml(data, yaml_data, dropped, replaced, core, include_core) {
     const resolved = new Set(Object.values(data).flat());
     const keep = (repo_name, mod_name) => {
-      if (!resolved.has(mod_name)) {
+      // A wildcard is its repository's own: "*" in one says nothing of another.
+      const wildcard = /[*?[]/.test(mod_name);
+      if (wildcard || !resolved.has(mod_name)) {
         resolved.add(mod_name);
         (data[repo_name] ??= []).push(mod_name);
       }
@@ -307,75 +333,113 @@ class DoodbaDependencyResolver extends Component {
     });
   }
 
+  // The source's modules the server has no row for, as an addons.yaml would hold
+  // them: under their last known repository.
+  #groupUnresolved(unresolved, wildcards) {
+    const grouped = structuredClone(wildcards);
+    for (const {technical_name, repository} of unresolved) {
+      const repo = repository?.split('/')[1] ?? '_UNKNOWN_';
+      (grouped[repo] ??= []).push(technical_name);
+    }
+    return grouped;
+  }
+
+  async #resolveSource({name, load}) {
+    const controls = [this.#el_search_select_ver, this.#el_include_core];
+    controls.forEach(el => (el.disabled = true));
+    setDragPanelProcessing(this.#el_drag_panel, true);
+    try {
+      const {modules, wildcards} = await load();
+      await this.#resolve(modules, unresolved =>
+        this.#groupUnresolved(unresolved, wildcards),
+      );
+      setDragPanelProcessing(this.#el_drag_panel, false);
+    } catch (err) {
+      this.queryId('doodba_dep_resolver_file').style.display = '';
+      this.#el_result.style.display = 'none';
+      this.#el_save.style.display = 'none';
+      showDragPanelError(
+        this.#el_drag_panel,
+        t('Could not resolve "{0}": {1}', name, err.message),
+      );
+    }
+    controls.forEach(el => (el.disabled = false));
+  }
+
+  // Asks for `names` and shows the result. `makeInput(unresolved)` is the
+  // addons.yaml it completes.
+  async #resolve(names, makeInput) {
+    const odoo_ver =
+      this.#el_search_select_ver.value ||
+      this.getFetchData('odoo_versions')[0].value;
+    const formData = new FormData();
+    formData.append('odoo_version', odoo_ver);
+    names.forEach(name => formData.append('modules', name));
+    const data = await getService('requests').post(
+      '/doodba/dependency-resolver/addons',
+      {
+        body: formData,
+      },
+    );
+    if (!data.ok) {
+      throw new Error(t('Server responded with {0}', data.status));
+    }
+    const json_data = await data.json();
+    const dropped = new Map(
+      json_data.unresolved
+        .filter(mod => DROPPED.has(mod.status))
+        .map(mod => [
+          mod.technical_name,
+          `${mod.technical_name}: ${this.#unresolvedReason(mod, odoo_ver)}`,
+        ]),
+    );
+    const replaced = new Map(
+      json_data.unresolved
+        .filter(mod => REPLACED.has(mod.status))
+        .map(mod => [
+          mod.technical_name,
+          {
+            into: mod.into,
+            note: `${mod.technical_name}: ${this.#unresolvedReason(mod, odoo_ver)}`,
+          },
+        ]),
+    );
+    const core = new Set(
+      Object.keys(json_data.repos).filter(
+        repo => json_data.repos[repo] === 'odoo',
+      ),
+    );
+    const yaml_txt = this.#makeYaml(
+      json_data.odoo,
+      makeInput(json_data.unresolved),
+      dropped,
+      replaced,
+      core,
+      this.#el_include_core.checked,
+    );
+    this.#showResults(
+      yaml_txt,
+      this.#makeReposYaml(json_data),
+      json_data.pip.join('\n'),
+      json_data.bin.join('\n'),
+    );
+    renderLicenseReview(this.#el_license, json_data.license_review);
+    this.#renderUnresolved(json_data.unresolved, dropped, odoo_ver);
+  }
+
   // Reads, parses and posts `file` in one guarded path so a malformed
   // addons.yaml or a request failure both surface the same way instead of
   // one of them silently doing nothing.
   async #processFile(file) {
     setDragPanelProcessing(this.#el_drag_panel, true);
     try {
-      const file_text = await this.#readFileAsText(file);
-      const yaml_data = yaml.load(file_text);
-      const odoo_ver =
-        this.#el_search_select_ver.value ||
-        this.getFetchData('odoo_versions')[0].value;
-      const formData = new FormData();
-      formData.append('odoo_version', odoo_ver);
+      const yaml_data = yaml.load(await this.#readFileAsText(file));
       // Module names only: not wildcards ("*", "web_*") nor ENV/ONLY maps.
-      Object.values(yaml_data)
+      const names = Object.values(yaml_data)
         .filter(Array.isArray)
         .flat()
-        .filter(name => typeof name === 'string' && !/[*?[]/.test(name))
-        .forEach(mod_name => formData.append('modules', mod_name));
-      const data = await getService('requests').post(
-        '/doodba/dependency-resolver/addons',
-        {
-          body: formData,
-        },
-      );
-      if (!data.ok) {
-        throw new Error(t('Server responded with {0}', data.status));
-      }
-      const json_data = await data.json();
-      const dropped = new Map(
-        json_data.unresolved
-          .filter(mod => DROPPED.has(mod.status))
-          .map(mod => [
-            mod.technical_name,
-            `${mod.technical_name}: ${this.#unresolvedReason(mod, odoo_ver)}`,
-          ]),
-      );
-      const replaced = new Map(
-        json_data.unresolved
-          .filter(mod => REPLACED.has(mod.status))
-          .map(mod => [
-            mod.technical_name,
-            {
-              into: mod.into,
-              note: `${mod.technical_name}: ${this.#unresolvedReason(mod, odoo_ver)}`,
-            },
-          ]),
-      );
-      const core = new Set(
-        Object.keys(json_data.repos).filter(
-          repo => json_data.repos[repo] === 'odoo',
-        ),
-      );
-      const yaml_txt = this.#makeYaml(
-        json_data.odoo,
-        yaml_data,
-        dropped,
-        replaced,
-        core,
-        this.#el_include_core.checked,
-      );
-      this.#showResults(
-        yaml_txt,
-        this.#makeReposYaml(json_data),
-        json_data.pip.join('\n'),
-        json_data.bin.join('\n'),
-      );
-      renderLicenseReview(this.#el_license, json_data.license_review);
-      this.#renderUnresolved(json_data.unresolved, dropped, odoo_ver);
+        .filter(name => typeof name === 'string' && !/[*?[]/.test(name));
+      await this.#resolve(names, () => yaml_data);
       this.#el_search_select_ver.disabled = true;
       this.#el_include_core.disabled = true;
       setDragPanelProcessing(this.#el_drag_panel, false);

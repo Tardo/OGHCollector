@@ -3,40 +3,24 @@ import {withWorkspace} from '@app/utils/workspace';
 import {Component, registerComponent, getService, HTTP_METHOD} from 'mirlo';
 import * as yaml from 'js-yaml';
 import JSZip from 'jszip';
-import {
-  setDragPanelProcessing,
-  showDragPanelError,
-  isYamlFile,
-} from '@app/utils/drag-panel-processing';
 import '@scss/components/doodba-migration-plan.scss';
-import {getPacks} from '@app/utils/favorites-store';
+import {wildcardNames} from '@app/utils/module-list';
+import {fillSourcePicker, pickedSource} from '@app/utils/source-picker';
 import {t} from '@app/utils/i18n';
 
 class DoodbaMigrationPlan extends Component {
   #el_search_select_from = null;
   #el_search_select_to = null;
-  #el_drag_panel = null;
+  #el_status = null;
   #el_result = null;
   #el_save = null;
-  #el_packs = null;
+  #el_picker = null;
   #steps = [];
-  // Planning a project or an environment: changing "To" plans it again.
-  #replans = false;
   // Repositories taken whole ("*"): their modules aren't named, so not planned.
   #whole_repos = [];
 
   onSetup() {
     Component.useEvents({
-      doodba_migration_plan_drag_panel: {
-        mode: 'id',
-        events: {
-          dragenter: this.onDragEnter,
-          dragover: this.onDragOver,
-          dragleave: this.onDragLeave,
-          drop: this.onDrop,
-          click: this.onClick,
-        },
-      },
       doodba_migration_plan_save: {
         mode: 'id',
         events: {
@@ -60,114 +44,66 @@ class DoodbaMigrationPlan extends Component {
     this.#el_search_select_to = this.queryId(
       'doodba_migration_plan_search_select_to',
     );
-    this.#el_drag_panel = this.queryId('doodba_migration_plan_drag_panel');
+    this.#el_status = this.queryId('doodba_migration_plan_status');
     this.#el_result = this.queryId('doodba_migration_plan_result');
     this.#el_save = this.queryId('doodba_migration_plan_save');
-    this.#el_packs = this.queryId('doodba_migration_plan_packs');
+    this.#el_picker = this.queryId('source_picker');
   }
 
   async onStart() {
     super.onStart();
     this.#fillOdooVersionsSearchOptions();
-    const params = new URLSearchParams(window.location.search);
-    const project = params.get('project');
-    const pack_id = params.get('pack');
-    if (project) {
-      // Arriving from a Doodba project page: plan with that project's addons.
-      const [org, repo, from_ver] = project.split('/');
-      const path = project.split('/').map(encodeURIComponent).join('/');
-      await this.#planSource(
-        `${org}/${repo}`,
-        from_ver,
-        params.get('to'),
-        () => getService('requests').getJSON(`/project/${path}/addons`),
-        t('Could not load the project addons.'),
-      );
+    const source = pickedSource();
+    if (source) {
+      await this.#planSource(source);
       return;
     }
-    const packs = getPacks().filter(p => p.odoo_version && p.modules.length);
-    this.#fillPacks(packs);
-    const pack = packs.find(p => p.id === pack_id);
-    if (pack) {
-      const modules = [...new Set(pack.modules.map(m => m.technical_name))];
-      await this.#planSource(
-        pack.name,
-        pack.odoo_version,
-        params.get('to'),
-        () => ({modules, whole_repos: []}),
-        t('Could not plan this environment.'),
-      );
-    } else if (pack_id) {
-      showDragPanelError(
-        this.#el_drag_panel,
-        t('That environment is not saved in this browser.'),
-      );
+    if (source === null) {
+      this.#setStatus(t('That pack is not saved in this browser.'), true);
     }
-  }
-
-  #fillPacks(packs) {
-    this.queryId('doodba_migration_plan_packs_empty').hidden = packs.length > 0;
-    this.queryId('doodba_migration_plan_packs_list').replaceChildren(
-      ...packs.map(pack => {
-        const link = document.createElement('a');
-        link.href = `/doodba/migration?pack=${encodeURIComponent(pack.id)}`;
-        link.addEventListener('click', () => {
-          const to_ver = encodeURIComponent(this.#el_search_select_to.value);
-          link.href = `/doodba/migration?pack=${encodeURIComponent(pack.id)}&to=${to_ver}`;
-        });
-        const name = document.createElement('strong');
-        name.textContent = pack.name;
-        const about = document.createElement('span');
-        about.textContent = `Odoo ${pack.odoo_version} · ${t('{0} modules', pack.modules.length)}`;
-        link.append(name, about);
-        const item = document.createElement('li');
-        item.appendChild(link);
-        return item;
-      }),
+    await fillSourcePicker(
+      id => this.queryId(id),
+      '/doodba/migration',
+      () => `&to=${encodeURIComponent(this.#el_search_select_to.value)}`,
     );
   }
 
-  // Plans what `load` gives, now and whenever "To" changes.
-  async #planSource(name, from_ver, to_ver, load, error) {
-    // "name 11.0": the source is the project or environment, not just a version.
+  #setStatus(text, is_error = false) {
+    this.#el_status.textContent = text;
+    this.#el_status.classList.toggle('is-error', is_error);
+  }
+
+  // Plans `source` (utils/source-picker.mjs), now and whenever "To" changes.
+  async #planSource({name, version, load}) {
+    // "name 11.0": the source is the pack or project, not just a version.
     this.#el_search_select_from.replaceChildren(
-      new Option(`${name} ${from_ver}`, from_ver),
+      new Option(`${name} ${version}`, version),
     );
+    const to_ver = new URLSearchParams(window.location.search).get('to');
     if (to_ver) this.#el_search_select_to.value = to_ver;
-    this.#replans = true;
+    this.queryId('doodba_migration_plan_search_from').style.display = '';
+    this.#el_search_select_from.disabled = true;
+    this.#el_picker.style.display = 'none';
     const plan = async () => {
-      // Back to the loading panel while (re)planning.
-      this.#el_packs.style.display = 'none';
       this.#el_result.style.display = 'none';
       this.#el_save.style.display = 'none';
-      this.#el_drag_panel.style.display = '';
       this.#el_search_select_to.disabled = true;
-      setDragPanelProcessing(this.#el_drag_panel, true);
+      this.#setStatus(t('Processing…'));
       try {
-        const {modules, whole_repos} = await load();
-        this.#whole_repos = whole_repos;
-        await this.#plan(modules);
-      } catch (_err) {
-        showDragPanelError(this.#el_drag_panel, error);
-        this.#el_search_select_to.disabled = false;
+        const {modules, wildcards} = await load();
+        this.#whole_repos = wildcardNames(wildcards);
+        await this.#plan(version, modules);
+        this.#setStatus('');
+      } catch (err) {
+        this.#setStatus(
+          t('Could not plan "{0}": {1}', name, err.message),
+          true,
+        );
       }
+      this.#el_search_select_to.disabled = false;
     };
     this.#el_search_select_to.addEventListener('change', plan);
     await plan();
-  }
-
-  onDragEnter(ev) {
-    ev.preventDefault();
-    this.#el_drag_panel.classList.add('drag-over');
-  }
-
-  onDragOver(ev) {
-    ev.preventDefault();
-  }
-
-  onDragLeave(ev) {
-    ev.preventDefault();
-    this.#el_drag_panel.classList.remove('drag-over');
   }
 
   async onClickSave() {
@@ -586,47 +522,18 @@ class DoodbaMigrationPlan extends Component {
         this.#el_result.appendChild(this.#buildStepCard(step)),
       );
     }
-    this.#el_drag_panel.style.display = 'none';
-    this.#el_packs.style.display = 'none';
     this.#el_result.style.display = '';
     this.#el_save.style.display = '';
   }
 
+  // Newest first, so "To" defaults to the newest version.
   #fillOdooVersionsSearchOptions() {
-    this.#el_search_select_from.replaceChildren();
-    this.#el_search_select_to.replaceChildren();
-    this.getFetchData('odoo_versions').forEach(({value}) => {
-      this.#el_search_select_from.add(new Option(value));
-      this.#el_search_select_to.add(new Option(value));
-    });
-    // odoo_versions is newest-first; default "From" to the oldest version,
-    // since planning a jump from the newest version to itself is a no-op,
-    // and "To" to the newest version.
-    this.#el_search_select_from.selectedIndex =
-      this.#el_search_select_from.options.length - 1;
-    this.#el_search_select_to.selectedIndex = 0;
+    this.#el_search_select_to.replaceChildren(
+      ...this.getFetchData('odoo_versions').map(({value}) => new Option(value)),
+    );
   }
 
-  #readFileAsText(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        resolve(reader.result);
-      };
-      reader.onerror = err => {
-        reject(err);
-      };
-      reader.readAsText(file);
-    });
-  }
-
-  async #plan(modules) {
-    if (modules.length === 0) {
-      throw new Error(t('No modules found in the file.'));
-    }
-    const from_ver =
-      this.#el_search_select_from.value ||
-      this.getFetchData('odoo_versions')[0].value;
+  async #plan(from_ver, modules) {
     const formData = new FormData();
     formData.append('from_version', from_ver);
     formData.append('to_version', this.#el_search_select_to.value);
@@ -638,58 +545,6 @@ class DoodbaMigrationPlan extends Component {
       throw new Error(t('Server responded with {0}', data.status));
     }
     this.#showResults(await data.json());
-    this.#el_search_select_from.disabled = true;
-    this.#el_search_select_to.disabled = !this.#replans;
-    setDragPanelProcessing(this.#el_drag_panel, false);
-  }
-
-  // Reads, parses and posts `file` in one guarded path so a malformed
-  // addons.yaml or a request failure both surface the same way instead of
-  // one of them silently doing nothing.
-  async #processFile(file) {
-    setDragPanelProcessing(this.#el_drag_panel, true);
-    try {
-      const file_text = await this.#readFileAsText(file);
-      const entries = Object.entries(yaml.load(file_text));
-      this.#whole_repos = entries
-        .filter(([, modules]) => [modules].flat().includes('*'))
-        .map(([repo]) => repo);
-      await this.#plan(
-        entries.flatMap(([, modules]) => modules).filter(name => name !== '*'),
-      );
-    } catch (_err) {
-      showDragPanelError(
-        this.#el_drag_panel,
-        'Could not process the file. Check its content and try again.',
-      );
-    }
-  }
-
-  async onDrop(ev) {
-    ev.preventDefault();
-    const file = ev.dataTransfer.items[0]?.getAsFile();
-    if (isYamlFile(file)) {
-      this.#processFile(file);
-    } else {
-      showDragPanelError(this.#el_drag_panel, 'Please drop a .yaml/.yml file.');
-    }
-  }
-
-  async onClick(ev) {
-    ev.preventDefault();
-    const elem = window.document.createElement('input');
-    elem.type = 'file';
-    elem.hidden = true;
-    elem.setAttribute('accept', '.yaml,.yml');
-    elem.addEventListener('change', ev_chg => {
-      const file = ev_chg.target.files[0];
-      if (isYamlFile(file)) {
-        this.#processFile(file);
-      }
-    });
-    document.body?.appendChild(elem);
-    elem.click();
-    document.body?.removeChild(elem);
   }
 }
 

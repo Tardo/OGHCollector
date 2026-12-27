@@ -10,13 +10,14 @@ use sqlitedb::{models, Pool};
 
 // Only the pages a search engine should actually index: static, no
 // query-string variants, no per-user/localStorage-only pages like
-// /favorites or /pack, no dev-tool pages (osv/logs/api/mcp and the other doodba ones, hidden
+// /favorites or /pack, no dev-tool pages (osv/logs/api/mcp and the doodba converter, hidden
 // behind the navbar's `dev-only` user/dev mode switch).
 const STATIC_PATHS: &[&[&str]] = &[
     &[],
     &["modules"],
     &["migration"],
     &["doodba", "migration"],
+    &["doodba", "dependency-resolver"],
     &["committers"],
     &["atlas"],
     &["localization"],

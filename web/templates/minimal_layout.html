@@ -66,14 +66,18 @@
     "committers": "Explore", "committer": "Explore",
     "osv": "Security", "scan": "Security",
     "favorites": "Workspace", "pack": "Workspace",
-    "projects": "Doodba", "project": "Doodba", "doodba_converter": "Doodba", "doodba_dep_resolver": "Doodba", "doodba_migration_plan": "Workspace",
+    "projects": "Doodba", "project": "Doodba", "doodba_converter": "Doodba", "doodba_dep_resolver": "Workspace", "doodba_migration_plan": "Workspace",
     "api": "Developer", "mcp_info": "Developer", "logs": "Developer", "workflows": "Developer"
 } %}
 {% set page_title = meta_title if meta_title is defined else "Overview" %}
 {% set nav_section = nav_sections[page_name] if page_name is defined else none %}
 
-{% macro nav_item(href, icon, label, active, extra_class="") -%}
-<li class="{{ extra_class }}"><a class="app-nav-link{{ active and ' active' or '' }}" href="{{ href }}" title="{{ label|t }}"{% if active %} aria-current="page"{% endif %}><span class="material-icons" aria-hidden="true">{{ icon }}</span><span class="app-nav-label">{{ label|t }}</span></a></li>
+{# "?" next to a sidebar link, on hover or focus: what that page shows (tooltip: main.mjs). #}
+{% macro nav_help(text) -%}
+<button type="button" class="app-nav-help material-icons" data-bs-title="{{ text|t }}" aria-label="{{ text|t }}">help_outline</button>
+{%- endmacro %}
+{% macro nav_item(href, icon, label, active, help, extra_class="") -%}
+<li class="app-nav-item {{ extra_class }}"><a class="app-nav-link{{ active and ' active' or '' }}" href="{{ href }}" title="{{ label|t }}"{% if active %} aria-current="page"{% endif %}><span class="material-icons" aria-hidden="true">{{ icon }}</span><span class="app-nav-label">{{ label|t }}</span></a>{{ nav_help(help) }}</li>
 {%- endmacro %}
 
 <a class="visually-hidden-focusable app-skip-link" href="#app-content">{{ "Skip to content"|t }}</a>
@@ -89,53 +93,53 @@
             </div>
             <nav class="app-nav">
                 <ul>
-                    {{ nav_item("/overview" if LANDING_ENABLED else "/", "space_dashboard", "Overview", page_name is defined and page_name == 'dashboard') }}
+                    {{ nav_item("/overview" if LANDING_ENABLED else "/", "space_dashboard", "Overview", page_name is defined and page_name == 'dashboard', "How many modules each Odoo version has, how far its migration is and the latest activity.") }}
                 </ul>
                 <div class="app-nav-group">{{ "Explore"|t }}</div>
                 <ul>
-                    {{ nav_item("/modules", "extension", "Modules", page_name in ['modules', 'module', 'module_compare']) }}
-                    {{ nav_item("/migration", "compare_arrows", "Version migration", page_name == 'migration') }}
-                    {{ nav_item("/atlas", "hub", "Dependency atlas", page_name == 'atlas') }}
-                    {{ nav_item("/localization", "public", "Localizations", page_name == 'localization') }}
+                    {{ nav_item("/modules", "extension", "Modules", page_name in ['modules', 'module', 'module_compare'], "Every module on this site, with search, and each version's open pull requests and findings.") }}
+                    {{ nav_item("/migration", "compare_arrows", "Version migration", page_name == 'migration', "Which modules of one Odoo version are already in another, by repository.") }}
+                    {{ nav_item("/atlas", "hub", "Dependency atlas", page_name == 'atlas', "An interactive map of which module depends on which.") }}
+                    {{ nav_item("/localization", "public", "Localizations", page_name == 'localization', "Modules made for each country: accounting, taxes, invoicing...") }}
                     {% if OCA_MUST_HAVE_ENABLED %}
-                    {{ nav_item("/oca-must-have", "verified", "OCA Must Have", page_name == 'oca_must_have') }}
+                    {{ nav_item("/oca-must-have", "verified", "OCA Must Have", page_name == 'oca_must_have', "The modules the OCA recommends for every Odoo project.") }}
                     {% endif %}
-                    {{ nav_item("/committers", "groups", "Committers", page_name in ['committers', 'committer']) }}
+                    {{ nav_item("/committers", "groups", "Committers", page_name in ['committers', 'committer'], "Who writes the modules: the most active people, the veterans and the newcomers.") }}
                 </ul>
                 <div class="app-nav-group{{ not SCAN_ENABLED and ' dev-only' or '' }}">{{ "Security"|t }}</div>
                 <ul>
-                    {{ nav_item("/osv", "gpp_maybe", "Vulnerabilities", page_name == 'osv', "dev-only") }}
+                    {{ nav_item("/osv", "gpp_maybe", "Vulnerabilities", page_name == 'osv', "Modules whose Python dependencies have published security advisories.", "dev-only") }}
                     {% if SCAN_ENABLED %}
-                    {{ nav_item("/scan", "radar", "Instance scan", page_name == 'scan') }}
+                    {{ nav_item("/scan", "radar", "Instance scan", page_name == 'scan', "Checks from outside what a running Odoo exposes: version, certificate, cookies and more.") }}
                     {% endif %}
                 </ul>
                 <div class="app-nav-group">{{ "Workspace"|t }}</div>
                 <ul>
-                    {{ nav_item("/favorites", "star", "Favorites & packs", page_name in ['favorites', 'pack']) }}
-                    {{ nav_item("/doodba/migration", "upgrade", "Migration plan", page_name == 'doodba_migration_plan') }}
+                    {{ nav_item("/favorites", "star", "Favorites & packs", page_name in ['favorites', 'pack'], "The modules you starred and your packs. Saved in this browser.") }}
+                    {{ nav_item("/doodba/migration", "upgrade", "Migration plan", page_name == 'doodba_migration_plan', "What your modules need to reach another Odoo version: ready, in a pull request or left to port.") }}
+                    {{ nav_item("/doodba/dependency-resolver", "account_tree", "Dependency resolver", page_name == 'doodba_dep_resolver', "Everything a pack or Doodba project depends on: modules, Python packages and system packages.") }}
                 </ul>
                 <div class="app-nav-group{{ not PROJECTS_ENABLED and ' dev-only' or '' }}">{{ "Doodba"|t }}</div>
                 <ul>
                     {% if PROJECTS_ENABLED %}
-                    {{ nav_item("/projects", "inventory_2", "Projects", page_name in ['projects', 'project']) }}
+                    {{ nav_item("/projects", "inventory_2", "Projects", page_name in ['projects', 'project'], "The Doodba projects collected: template, patches, addons and security warnings of each one.") }}
                     {% endif %}
-                    {{ nav_item("/doodba/converter", "swap_horiz", "Converter", page_name == 'doodba_converter', "dev-only") }}
-                    {{ nav_item("/doodba/dependency-resolver", "account_tree", "Dependency resolver", page_name == 'doodba_dep_resolver', "dev-only") }}
+                    {{ nav_item("/doodba/converter", "swap_horiz", "Converter", page_name == 'doodba_converter', "Builds the addons.yaml of a Doodba project from a local folder of addons.", "dev-only") }}
                 </ul>
                 <div class="app-nav-group dev-only">{{ "Developer"|t }}</div>
                 <ul class="dev-only">
-                    {% if API_ENABLED %}{{ nav_item("/api", "api", "REST API", page_name == 'api') }}{% endif %}
+                    {% if API_ENABLED %}{{ nav_item("/api", "api", "REST API", page_name == 'api', "How to query this site's data from your own programs.") }}{% endif %}
                     {% if MCP_INFO_ENABLED %}
-                    {{ nav_item("/mcp", "smart_toy", "MCP server", page_name == 'mcp_info') }}
+                    {{ nav_item("/mcp", "smart_toy", "MCP server", page_name == 'mcp_info', "How to connect an AI assistant to this site's data.") }}
                     {% endif %}
                     {% if WORKFLOW_EDITOR_ENABLED %}
-                    {{ nav_item("/workflows", "schema", "Workflows", page_name == 'workflows') }}
+                    {{ nav_item("/workflows", "schema", "Workflows", page_name == 'workflows', "What the collector does with each module or pull request it finds, as an editable diagram.") }}
                     {% endif %}
-                    {{ nav_item("/logs", "receipt_long", "System logs", page_name == 'logs') }}
+                    {{ nav_item("/logs", "receipt_long", "System logs", page_name == 'logs', "What the collector did and when: scans, pull request changes and new findings.") }}
                 </ul>
             </nav>
             <div class="app-sidebar-footer">
-                <a class="app-nav-link{{ (page_name is defined and page_name == 'about') and ' active' or '' }}" href="/about" title="{{ "About & methodology"|t }}"{% if page_name is defined and page_name == 'about' %} aria-current="page"{% endif %}><span class="material-icons" aria-hidden="true">info</span><span class="app-nav-label">{{ "About & methodology"|t }}</span></a>
+                <div class="app-nav-item"><a class="app-nav-link{{ (page_name is defined and page_name == 'about') and ' active' or '' }}" href="/about" title="{{ "About & methodology"|t }}"{% if page_name is defined and page_name == 'about' %} aria-current="page"{% endif %}><span class="material-icons" aria-hidden="true">info</span><span class="app-nav-label">{{ "About & methodology"|t }}</span></a>{{ nav_help("What this site is and how it calculates its figures, sizes and warnings.") }}</div>
                 <a class="app-nav-link" href="https://github.com/Tardo/OGHCollector" target="_blank" rel="noopener" title="{{ "Source code on GitHub"|t }}">
                     <svg class="app-github-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
                         <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path>

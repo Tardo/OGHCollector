@@ -56,15 +56,17 @@
 <section id="packs_section">
     <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
         <div>
-            <h2 class="fs-4 mb-0">{{ "Packs and environments"|t }}</h2>
-            <p class="text-body-secondary small mb-0">{{ "Group modules to share or export them, or save the ones you have installed as an environment and plan its migration."|t }}</p>
+            <h2 class="fs-4 mb-0">{{ "Packs"|t }}</h2>
+            <p class="text-body-secondary small mb-0">{{ "Save the modules you have installed to plan their migration or resolve their dependencies, or group any others to share or export them."|t }} {{ "Drop an addons.yaml on a pack to update it, or anywhere else in this section to create one."|t }}</p>
         </div>
         <button type="button" class="btn btn-primary btn-sm text-nowrap" id="new_pack_btn">{{ "+ New"|t }}</button>
     </div>
-    <div id="packs_list" class="d-flex flex-column gap-4"></div>
+    <input type="search" class="form-control mb-3" id="packs_search" autocomplete="off" placeholder="{{ "Search a pack..."|t }}" aria-label="{{ "Search a pack..."|t }}" hidden>
+    <p class="text-body-secondary" id="packs_no_match" hidden>{{ "No matches."|t }}</p>
+    <div id="packs_list" class="d-flex flex-column gap-3"></div>
     <div id="packs_empty" class="empty-state d-none">
         <span class="empty-state-icon material-icons" aria-hidden="true">inventory_2</span>
-        <p class="mb-0">{{ "Nothing here yet — create one and paste your installed modules."|t }}</p>
+        <p class="mb-0">{{ "Nothing here yet — create one from your installed modules or an addons.yaml."|t }}</p>
     </div>
 </section>
 
@@ -81,9 +83,13 @@
                 <select class="form-select" id="pack_dialog_version" required><option value="">{{ "Choose…"|t }}</option></select>
             </div>
         </div>
-        <label class="form-label" for="pack_dialog_modules">{{ "Modules"|t }}</label>
+        <div class="d-flex align-items-end justify-content-between gap-2 mb-2">
+            <label class="form-label mb-0" for="pack_dialog_modules">{{ "Modules"|t }}</label>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="pack_dialog_load">{{ "Load addons.yaml"|t }}</button>
+            <input type="file" id="pack_dialog_file" accept=".yaml,.yml" hidden>
+        </div>
         <textarea class="form-control font-monospace" id="pack_dialog_modules" rows="10" spellcheck="false" placeholder="sale_order_type&#10;web_responsive" aria-describedby="pack_dialog_help"></textarea>
-        <p class="form-text" id="pack_dialog_help">{{ "Technical names, separated by spaces, commas or lines. For an addons.yaml use the migration plan page."|t }}</p>
+        <p class="form-text" id="pack_dialog_help">{{ "Technical names, separated by spaces, commas or lines, or the content of an addons.yaml."|t }}</p>
         <p class="text-danger small" id="pack_dialog_error" role="alert"></p>
         <div class="pack-dialog-actions">
             <button type="button" class="btn btn-outline-secondary" id="pack_dialog_cancel">{{ "Cancel"|t }}</button>

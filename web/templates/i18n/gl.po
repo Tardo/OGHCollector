@@ -458,9 +458,6 @@ msgstr "Tamaño en disco"
 msgid "Doodba converter"
 msgstr "Conversor Doodba"
 
-msgid "Doodba dependency resolver"
-msgstr "Resolutor de dependencias Doodba"
-
 msgid "Doodba project of"
 msgstr "Proxecto Doodba de"
 
@@ -475,9 +472,6 @@ msgstr "Descargar"
 
 msgid "Drop your addons folder here, or click to browse, to convert it to doodba format."
 msgstr "Solta aquí o teu cartafol de addons, ou fai clic para buscalo, para convertelo ao formato doodba."
-
-msgid "Drop your addons.yaml here, or click to browse, to plan the version jump."
-msgstr "Solta aquí o teu addons.yaml, ou fai clic para buscalo, para planificar o salto de versión."
 
 msgid "Drop your addons.yaml here, or click to browse, to resolve its full dependency list."
 msgstr "Solta aquí o teu addons.yaml, ou fai clic para buscalo, para resolver a súa lista completa de dependencias."
@@ -1662,9 +1656,6 @@ msgstr "A mesma entrada {0} configurada de forma distinta en proxectos dunha mes
 msgid "Their PR/MR is merged or closed upstream"
 msgstr "A súa PR/MR está fusionada ou pechada en upstream"
 
-msgid "Upload your {0} and get back every module it depends on, plus the Python and system packages behind them — nothing missing when you deploy — and a license review of the whole set. {1}"
-msgstr "Sube o teu {0} e obtén todos os módulos dos que depende, máis os paquetes Python e do sistema que hai detrás — sen que falte nada ao despregar — e unha revisión de licenzas de todo o conxunto. {1}"
-
 msgid "Used by {0} Doodba project{1}"
 msgstr "Usado por {0} proxecto{1} Doodba"
 
@@ -1974,10 +1965,6 @@ msgstr "O servidor respondeu con {0}"
 #: web/js
 msgid "Search module ({0})..."
 msgstr "Buscar módulo ({0})..."
-
-#: web/js
-msgid "No modules found in the file."
-msgstr "Non se atoparon módulos no ficheiro."
 
 #: web/js
 msgid "❓ Unknown to this system, not reported as missing: {0}"
@@ -2677,8 +2664,8 @@ msgid "unknown modules"
 msgstr "módulos descoñecidos"
 
 #: web/js
-msgid "New pack or environment"
-msgstr "Novo pack ou contorno"
+msgid "New pack"
+msgstr "Novo pack"
 
 #: web/js
 msgid "Edit \"{0}\""
@@ -2709,16 +2696,12 @@ msgid "{0} modules"
 msgstr "{0} módulos"
 
 #: web/js
-msgid "Could not load the project addons."
-msgstr "Non se puideron cargar os addons do proxecto."
+msgid "Could not plan \"{0}\": {1}"
+msgstr "Non se puido planificar «{0}»: {1}"
 
 #: web/js
-msgid "Could not plan this environment."
-msgstr "Non se puido planificar este contorno."
-
-#: web/js
-msgid "That environment is not saved in this browser."
-msgstr "Ese contorno non está gardado neste navegador."
+msgid "That pack is not saved in this browser."
+msgstr "Ese pack non está gardado neste navegador."
 
 msgid "Home"
 msgstr "Inicio"
@@ -2744,17 +2727,8 @@ msgstr "A túa lista gárdase só neste navegador."
 msgid "Modules whose Python dependencies have published security advisories."
 msgstr "Módulos cuxas dependencias Python teñen avisos de seguridade publicados."
 
-msgid "Choose an environment"
-msgstr "Escolle un contorno"
-
-msgid "An environment is a pack with the modules you have installed. It is saved in this browser."
-msgstr "Un contorno é un pack cos módulos que tes instalados. Gárdase neste navegador."
-
-msgid "New environment"
-msgstr "Novo contorno"
-
-msgid "Or use a Doodba project"
-msgstr "Ou usa un proxecto Doodba"
+msgid "Create a pack with the modules you have installed. It is saved in this browser."
+msgstr "Crea un pack cos módulos que tes instalados. Gárdase neste navegador."
 
 msgid "What your modules need to reach another Odoo version: ready, in a pull request, left to port (with a rough size) or unknown to this site. Dependencies are resolved again at every version in between."
 msgstr "Que precisan os teus módulos para chegar a outra versión de Odoo: listos, nun pull request, por portar (cunha talla aproximada) ou descoñecidos para este sitio. As dependencias resólvense de novo en cada versión intermedia."
@@ -2765,23 +2739,14 @@ msgstr "Ata {0} módulos."
 msgid "Favorites and packs are saved in this browser's local storage on this computer — the server doesn't store them (it only reads the module names to look them up or plan a migration), they are not synced across devices or browsers, and are visible to anyone else who uses this browser profile. Clearing the browser's site data deletes them for good."
 msgstr "Os favoritos e packs gárdanse no almacenamento local deste navegador, neste equipo: o servidor non os almacena (só le os nomes dos módulos para buscalos ou planificar unha migración), non se sincronizan entre dispositivos ou navegadores e veos calquera que use este perfil do navegador. Borrar os datos do sitio elimínaos para sempre."
 
-msgid "Packs and environments"
-msgstr "Packs e contornos"
-
-msgid "Group modules to share or export them, or save the ones you have installed as an environment and plan its migration."
-msgstr "Agrupa módulos para compartilos ou exportalos, ou garda os que tes instalados como un contorno e planifica a súa migración."
+msgid "Save the modules you have installed to plan their migration or resolve their dependencies, or group any others to share or export them."
+msgstr "Garda os módulos que tes instalados para planificar a súa migración ou resolver as súas dependencias, ou agrupa outros para compartilos ou exportalos."
 
 msgid "+ New"
 msgstr "+ Novo"
 
-msgid "Nothing here yet — create one and paste your installed modules."
-msgstr "Aínda non hai nada: crea un e pega os teus módulos instalados."
-
 msgid "Choose…"
 msgstr "Escolle…"
-
-msgid "Technical names, separated by spaces, commas or lines. For an addons.yaml use the migration plan page."
-msgstr "Nomes técnicos, separados por espazos, comas ou liñas. Para un addons.yaml usa a páxina do plan de migración."
 
 msgid "Save and plan migration"
 msgstr "Gardar e planificar migración"
@@ -2831,3 +2796,118 @@ msgstr "Os módulos que adaptan Odoo a cada país."
 
 msgid "Activity, contributors and open pull requests, version by version."
 msgstr "Actividade, contribuidores e pull requests abertos, versión a versión."
+
+msgid "How many modules each Odoo version has, how far its migration is and the latest activity."
+msgstr "Cantos módulos ten cada versión de Odoo, como vai a súa migración e a última actividade."
+
+msgid "Every module on this site, with search, and each version's open pull requests and findings."
+msgstr "Todos os módulos do sitio, con buscador, e os pull requests abertos e achados de cada versión."
+
+msgid "Which modules of one Odoo version are already in another, by repository."
+msgstr "Que módulos dunha versión de Odoo xa están noutra, por repositorio."
+
+msgid "An interactive map of which module depends on which."
+msgstr "Un mapa interactivo de que módulo depende de cal."
+
+msgid "Modules made for each country: accounting, taxes, invoicing..."
+msgstr "Os módulos feitos para cada país: contabilidade, impostos, facturación..."
+
+msgid "The modules the OCA recommends for every Odoo project."
+msgstr "Os módulos que a OCA recomenda para calquera proxecto Odoo."
+
+msgid "Who writes the modules: the most active people, the veterans and the newcomers."
+msgstr "Quen escribe os módulos: as persoas máis activas, as veteranas e as recén chegadas."
+
+msgid "Checks from outside what a running Odoo exposes: version, certificate, cookies and more."
+msgstr "Comproba desde fóra que expón un Odoo en marcha: versión, certificado, cookies e máis."
+
+msgid "The modules you starred and your packs. Saved in this browser."
+msgstr "Os módulos que marcaches e os teus packs. Gárdanse neste navegador."
+
+msgid "What your modules need to reach another Odoo version: ready, in a pull request or left to port."
+msgstr "Que precisan os teus módulos para chegar a outra versión de Odoo: listos, nun pull request ou por portar."
+
+msgid "The Doodba projects collected: template, patches, addons and security warnings of each one."
+msgstr "Os proxectos Doodba recompilados: modelo, parches, addons e avisos de seguridade de cada un."
+
+msgid "Builds the addons.yaml of a Doodba project from a local folder of addons."
+msgstr "Crea o addons.yaml dun proxecto Doodba a partir dun cartafol local de addons."
+
+msgid "How to query this site's data from your own programs."
+msgstr "Como consultar os datos deste sitio desde os teus propios programas."
+
+msgid "How to connect an AI assistant to this site's data."
+msgstr "Como conectar un asistente de IA aos datos deste sitio."
+
+msgid "What the collector does with each module or pull request it finds, as an editable diagram."
+msgstr "Que fai o recolector con cada módulo ou pull request que atopa, nun diagrama editable."
+
+msgid "What the collector did and when: scans, pull request changes and new findings."
+msgstr "Que fixo o recolector e cando: escaneos, cambios en pull requests e achados novos."
+
+msgid "What this site is and how it calculates its figures, sizes and warnings."
+msgstr "Que é este sitio e como calcula as súas cifras, tallas e avisos."
+
+#: web/js
+msgid "That addons.yaml is not valid: {0}"
+msgstr "Ese addons.yaml non é válido: {0}"
+
+#: web/js
+msgid "Resolve dependencies"
+msgstr "Resolver dependencias"
+
+#: web/js
+msgid "Taken whole in the addons.yaml, so their modules are not listed: {0}"
+msgstr "Incluídos enteiros no addons.yaml, así que os seus módulos non se listan: {0}"
+
+#: web/js
+msgid "Could not resolve \"{0}\": {1}"
+msgstr "Non se puido resolver «{0}»: {1}"
+
+msgid "Or use an addons.yaml"
+msgstr "Ou usa un addons.yaml"
+
+msgid "Every module a pack or Doodba project depends on, plus the Python and system packages behind them, and a license review of the whole set. The result is ready for Doodba."
+msgstr "Todos os módulos dos que depende un pack ou un proxecto Doodba, os paquetes Python e do sistema que precisan, e unha revisión de licenzas do conxunto. O resultado queda listo para Doodba."
+
+msgid "Load addons.yaml"
+msgstr "Cargar addons.yaml"
+
+msgid "Technical names, separated by spaces, commas or lines, or the content of an addons.yaml."
+msgstr "Nomes técnicos, separados por espazos, comas ou liñas, ou o contido dun addons.yaml."
+
+msgid "Nothing here yet — create one from your installed modules or an addons.yaml."
+msgstr "Aínda non hai nada: crea un cos teus módulos instalados ou un addons.yaml."
+
+msgid "Everything a pack or Doodba project depends on: modules, Python packages and system packages."
+msgstr "Todo o que precisa un pack ou un proxecto Doodba: módulos, paquetes Python e paquetes do sistema."
+
+#: web/js
+msgid "Update \"{0}\" with this file? {1} modules added, {2} removed."
+msgstr "Actualizar «{0}» con este ficheiro? {1} módulos engadidos, {2} quitados."
+
+#: web/js
+msgid "That is not a .yaml or .yml file."
+msgstr "Iso non é un ficheiro .yaml ou .yml."
+
+#: web/js
+msgid "No modules found in the file."
+msgstr "Non se atoparon módulos no ficheiro."
+
+msgid "Drop an addons.yaml on a pack to update it, or anywhere else in this section to create one."
+msgstr "Solta un addons.yaml sobre un pack para actualizalo, ou no resto desta sección para crear un."
+
+#: web/js
+msgid "Search a pack..."
+msgstr "Buscar un pack..."
+
+msgid "Search a pack or project..."
+msgstr "Buscar un pack ou proxecto..."
+
+#: web/js
+msgid "{0} more: type to find them."
+msgstr "{0} máis: escribe para atopalos."
+
+#: web/js
+msgid "No matches."
+msgstr "Sen coincidencias."

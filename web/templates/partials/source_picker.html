@@ -1,0 +1,20 @@
+{# A pack or a Doodba project to work on, inside a component's template (filled by utils/source-picker.mjs). #}
+<div class="source-picker" id="source_picker">
+    <input type="search" id="source_picker_search" autocomplete="off" placeholder="{{ (PROJECTS_ENABLED and "Search a pack or project..." or "Search a pack...")|t }}" aria-label="{{ (PROJECTS_ENABLED and "Search a pack or project..." or "Search a pack...")|t }}">
+    <section id="source_picker_packs">
+        <header>
+            <h2>{{ "Packs"|t }}</h2>
+            <a class="search_container" href="/favorites?new=1"><span class="material-icons" aria-hidden="true">add</span> {{ "New pack"|t }}</a>
+        </header>
+        <p class="source-picker-empty">{{ "Create a pack with the modules you have installed. It is saved in this browser."|t }}</p>
+        <ul></ul>
+        <p class="source-picker-more" role="status"></p>
+    </section>
+    {% if PROJECTS_ENABLED %}
+    <section id="source_picker_projects">
+        <header><h2>{{ "Doodba projects"|t }}</h2></header>
+        <ul></ul>
+        <p class="source-picker-more" role="status"></p>
+    </section>
+    {% endif %}
+</div>

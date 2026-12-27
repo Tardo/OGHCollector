@@ -1,7 +1,7 @@
 {# Copyright 2025 Alexandre D. Díaz #}
 {% extends "minimal_layout.html" %}
-{% set meta_title = "Doodba Dependency Resolver" %}
-{% set meta_description = "Resolve Odoo module dependencies for Doodba deployments." %}
+{% set meta_title = "Dependency resolver" %}
+{% set meta_description = "Every module, Python package and system package your Odoo modules need, with a license review." %}
 {% block base_head_content %}
 {{ super() }}
 
@@ -18,7 +18,11 @@
         <label class="search_container" for="doodba_dep_resolver_include_core"><input type="checkbox" id="doodba_dep_resolver_include_core"> {{ "Include Odoo core modules"|t }}</label>
         <span class="search_container search_container-save" id="doodba_dep_resolver_save" style="display:none"><span class="material-icons" aria-hidden="true">save</span> {{ "Save"|t }}</span>
     </div>
+    {% include "partials/source_picker.html" %}
+    <div id="doodba_dep_resolver_file">
+    <h2>{{ "Or use an addons.yaml"|t }}</h2>
     <div id="doodba_dep_resolver_drag_panel" class="doodba-drag-panel"><span class="no_mouse">{{ "Drop your addons.yaml here, or click to browse, to resolve its full dependency list."|t }}</span></div>
+    </div>
     <div id="doodba_dep_resolver_unresolved"></div>
     <div id="doodba_dep_resolver_license"></div>
     <div id="doodba_dep_resolver_result" style="display: none">
@@ -31,8 +35,8 @@
 
 
 <header class="page-header">
-    <h1>{{ "Doodba dependency resolver"|t }}</h1>
-    <p class="page-header-desc">{% set _i221 %}<code>addons.yaml</code>{% endset %}{% set _i222 %}<span class="text-muted">Up to {{ DOODBA_MAX_MODULES }} modules per request.</span>{% endset %}{{ "Upload your {0} and get back every module it depends on, plus the Python and system packages behind them — nothing missing when you deploy — and a license review of the whole set. {1}"|t(_i221, _i222) }}</p>
+    <h1>{{ "Dependency resolver"|t }}</h1>
+    <p class="page-header-desc">{{ "Every module a pack or Doodba project depends on, plus the Python and system packages behind them, and a license review of the whole set. The result is ready for Doodba."|t }} {{ "Up to {0} modules."|t(DOODBA_MAX_MODULES) }}</p>
 </header>
 <mirlo-doodba-dependency-resolver></mirlo-doodba-dependency-resolver>
 

@@ -18,3 +18,10 @@ document.addEventListener('click', ev => {
 });
 
 window.bootstrap = bootstrap;
+
+// The "?" of the sidebar links. On body: the sidebar would clip it.
+new bootstrap.Tooltip(document.body, {
+  selector: '.app-nav-help',
+  placement: 'right',
+  trigger: 'hover focus',
+});

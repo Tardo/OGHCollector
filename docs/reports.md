@@ -36,7 +36,7 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
 
 ## License review, feeds, badges and version comparison
 
-- **License review**: every module page, the Doodba dependency resolver, shared packs, MCP
+- **License review**: every module page, the dependency resolver, shared packs, MCP
   (`get_module_dependencies`, `review_module_licenses`) and `GET /v1/license-check` check the
   manifest licenses of the modules *and their whole dependency closure*: the license the combined
   work must be distributed under (e.g. an LGPL-3 module on an AGPL-3 dependency is effectively
@@ -56,8 +56,9 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
 - **Version comparison**: "Compare" on a module page (or `GET /v1/compare/{module}?from=&to=`, MCP
   `compare_module_versions`) shows what changed between two Odoo versions: manifest, dependencies,
   models/fields/methods, views and HTTP routes.
-- **Migration plan**: `/doodba/migration` takes a Doodba project, an `addons.yaml` or an environment (a
-  pack in `/favorites` with your installed modules, kept in the browser only) and classifies them at every version up to the target. The ones left
+- **Migration plan**: `/doodba/migration` takes a Doodba project or a pack
+  (`/favorites`, with your installed modules, pasted or loaded from an `addons.yaml`, kept in the
+  browser only) and classifies them at every version up to the target. The ones left
   to port get a rough size (S/M/L) with its reasons; criteria in `/about#migration`.
   It also lists what to review first today: modules with known vulnerabilities in their Python
   dependencies or grave security findings. Odoo's own modules

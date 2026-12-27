@@ -62,11 +62,11 @@ export function getPacks() {
 
 // Packs are built for one Odoo version (module availability/size/export all
 // depend on it) - odoo_version is required at creation. A pack is also what
-// /doodba/migration plans (an "environment"): a module this site doesn't know
-// at that version is kept with an empty `org`.
-export function createPack(name, odoo_version, modules = []) {
+// /doodba/migration plans: a module this site doesn't know at that version is
+// kept with an empty `org`; `wildcards` are an addons.yaml's (module-list.mjs).
+export function createPack(name, odoo_version, modules = [], wildcards = {}) {
   const packs = getPacks();
-  const pack = {id: makeId(), name, odoo_version, modules};
+  const pack = {id: makeId(), name, odoo_version, modules, wildcards};
   packs.push(pack);
   writeList(PACKS_KEY, packs);
   return pack;

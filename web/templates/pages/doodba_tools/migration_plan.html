@@ -1,7 +1,7 @@
 {# Copyright 2026 Alexandre D. Díaz #}
 {% extends "minimal_layout.html" %}
 {% set meta_title = "Migration plan" %}
-{% set meta_description = "Plan and track Odoo module migrations across versions, from your own list of installed modules or a Doodba project." %}
+{% set meta_description = "Plan and track Odoo module migrations across versions, from your own list of installed modules." %}
 {% block base_head_content %}
 {{ super() }}
 
@@ -14,18 +14,12 @@
 <template id="template-mirlo-doodba-migration-plan">
     <link type="text/css" rel="stylesheet" href="/static/auto/web/scss/components/doodba-migration-plan.css" as="style">
     <div class="doodba-toolbar">
-        <span class="search_container" id="doodba_migration_plan_search_from"><strong>{{ "From Version:"|t }}</strong> <select class="search_input" id="doodba_migration_plan_search_select_from" aria-label="{{ 'From Odoo version'|t }}"></select></span>
+        <span class="search_container" id="doodba_migration_plan_search_from" style="display:none"><strong>{{ "From Version:"|t }}</strong> <select class="search_input" id="doodba_migration_plan_search_select_from" aria-label="{{ 'From Odoo version'|t }}"></select></span>
         <span class="search_container" id="doodba_migration_plan_search_to"><strong>{{ "To Version:"|t }}</strong> <select class="search_input" id="doodba_migration_plan_search_select_to" aria-label="{{ 'To Odoo version'|t }}"></select></span>
         <span class="search_container search_container-save" id="doodba_migration_plan_save" style="display:none"><span class="material-icons" aria-hidden="true">save</span> {{ "Save"|t }}</span>
     </div>
-    <div id="doodba_migration_plan_packs">
-        <h2>{{ "Choose an environment"|t }}</h2>
-        <p id="doodba_migration_plan_packs_empty">{{ "An environment is a pack with the modules you have installed. It is saved in this browser."|t }}</p>
-        <ul id="doodba_migration_plan_packs_list"></ul>
-        <a class="search_container" href="/favorites?new=1"><span class="material-icons" aria-hidden="true">add</span> {{ "New environment"|t }}</a>
-        <h2>{{ "Or use a Doodba project"|t }}</h2>
-    </div>
-    <div id="doodba_migration_plan_drag_panel" class="doodba-drag-panel"><span class="no_mouse">{{ "Drop your addons.yaml here, or click to browse, to plan the version jump."|t }}</span></div>
+    {% include "partials/source_picker.html" %}
+    <p id="doodba_migration_plan_status" role="status"></p>
     <div id="doodba_migration_plan_result" style="display: none"></div>
 </template>
 

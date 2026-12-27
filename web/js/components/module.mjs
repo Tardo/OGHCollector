@@ -12,6 +12,7 @@ import {
   removeFromPack,
   toggleFavorite,
 } from '@app/utils/favorites-store';
+import {filterRows, filterTerm, matchesTerm} from '@app/utils/table-filter';
 import {t} from '@app/utils/i18n';
 
 function badgeSnippet(details, format) {
@@ -123,6 +124,23 @@ function buildPackMenuItems(menu, mod, available_versions) {
     });
     item.appendChild(link);
     menu.appendChild(item);
+  }
+  // Too many to look through: a search on top.
+  if (packs.length > 10) {
+    const rows = [...menu.children];
+    rows.forEach(row => (row.dataset.search = row.textContent.toLowerCase()));
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'form-control form-control-sm';
+    search.placeholder = t('Search a pack...');
+    search.setAttribute('aria-label', t('Search a pack...'));
+    search.addEventListener('input', () =>
+      filterRows(rows, row => matchesTerm(row, filterTerm(search))),
+    );
+    const search_item = document.createElement('li');
+    search_item.className = 'px-2 pb-2';
+    search_item.appendChild(search);
+    menu.prepend(search_item);
   }
   if (packs.length) {
     const divider = document.createElement('li');

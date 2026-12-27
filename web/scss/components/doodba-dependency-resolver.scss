@@ -1,6 +1,7 @@
 // Copyright 2025 Alexandre D. Díaz
 @import "./doodba-drag-panel";
 @import "./license-review";
+@import "./source-picker";
 
 // addons.yaml / pip / apt side by side, stacked on narrow screens.
 #doodba_dep_resolver_result {
@@ -11,4 +12,15 @@
     textarea {
         height: min(70vh, 40rem);
     }
+}
+
+#doodba_dep_resolver_file h2 {
+    margin: 1.75rem 0 0.6rem;
+    font-size: 1.05rem;
+}
+
+// One of two ways in, not the page: shorter than in the converter.
+#doodba_dep_resolver_drag_panel {
+    height: auto;
+    min-height: 9rem;
 }

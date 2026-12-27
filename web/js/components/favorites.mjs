@@ -14,6 +14,9 @@ import {
 } from '@app/utils/favorites-store';
 import {exportPackZip} from '@app/utils/pack-export';
 import {createModuleTileLink} from '@app/utils/module-tile';
+import {parseModuleList, wildcardNames} from '@app/utils/module-list';
+import {isYamlFile} from '@app/utils/drag-panel-processing';
+import {filterTerm} from '@app/utils/table-filter';
 import {t} from '@app/utils/i18n';
 
 function createModuleTile(mod, onRemove, odoo_version) {
@@ -53,6 +56,8 @@ class Favorites extends Component {
   #odoo_versions = [];
   // The pack the dialog edits, null for a new one.
   #editing = null;
+  // Pack id -> its modules are shown; the others follow the default of renderPacks.
+  #opened = new Map();
 
   onSetup() {
     Component.disableShadow();
@@ -63,7 +68,13 @@ class Favorites extends Component {
     });
     Component.useEvents({
       new_pack_btn: {mode: 'id', events: {click: () => this.openPackDialog()}},
+      packs_search: {mode: 'id', events: {input: this.renderPacks}},
       pack_dialog_form: {mode: 'id', events: {submit: this.onSubmitPack}},
+      pack_dialog_load: {
+        mode: 'id',
+        events: {click: () => this.queryId('pack_dialog_file').click()},
+      },
+      pack_dialog_file: {mode: 'id', events: {change: this.onLoadFile}},
       pack_dialog_cancel: {
         mode: 'id',
         events: {click: () => this.queryId('pack_dialog').close()},
@@ -94,6 +105,14 @@ class Favorites extends Component {
     for (const {value} of this.#odoo_versions) {
       version_select.add(new Option(value));
     }
+    const section = this.queryId('packs_section');
+    for (const el of [section, this.queryId('pack_dialog')]) {
+      el.addEventListener('dragover', ev => this.#onDragOver(ev));
+      el.addEventListener('drop', ev => this.#onDrop(ev));
+    }
+    section.addEventListener('dragleave', ev => {
+      if (!section.contains(ev.relatedTarget)) this.#markDropTarget();
+    });
     this.renderFavorites();
     this.renderPacks();
     this.renderStats();
@@ -107,7 +126,7 @@ class Favorites extends Component {
     this.#editing = pack;
     this.queryId('pack_dialog_title').textContent = pack
       ? t('Edit "{0}"', pack.name)
-      : t('New pack or environment');
+      : t('New pack');
     this.queryId('pack_dialog_name').value = pack?.name ?? '';
     this.queryId('pack_dialog_version').value = pack?.odoo_version ?? '';
     this.queryId('pack_dialog_modules').value = (pack?.modules ?? [])
@@ -117,17 +136,96 @@ class Favorites extends Component {
     this.queryId('pack_dialog').showModal();
   }
 
+  #onDragOver(ev) {
+    ev.preventDefault();
+    this.#markDropTarget(ev.target.closest('.pack-card'));
+  }
+
+  #markDropTarget(card = null) {
+    for (const el of this.queryId('packs_list').children) {
+      el.classList.toggle('is-drop-target', el === card);
+    }
+  }
+
+  // An addons.yaml dropped on a pack replaces its modules; on the dialog it goes
+  // in the text box; anywhere else in the section it starts a new pack.
+  async #onDrop(ev) {
+    ev.preventDefault();
+    this.#markDropTarget();
+    const [file] = ev.dataTransfer.files;
+    if (!file) return;
+    if (!isYamlFile(file)) {
+      window.alert(t('That is not a .yaml or .yml file.'));
+      return;
+    }
+    const card = ev.target.closest('.pack-card');
+    const text = await file.text();
+    const pack = getPacks().find(p => p.id === card?.dataset.packId);
+    if (pack?.odoo_version) {
+      await this.#updateFromYaml(pack, text);
+      return;
+    }
+    if (!this.queryId('pack_dialog').open) this.openPackDialog(pack);
+    this.queryId('pack_dialog_modules').value = text;
+  }
+
+  async #updateFromYaml(pack, text) {
+    try {
+      const {names, wildcards} = parseModuleList(text);
+      if (!names.length && !Object.keys(wildcards).length) {
+        throw new Error(t('No modules found in the file.'));
+      }
+      const before = new Set(pack.modules.map(m => m.technical_name));
+      const added = names.filter(name => !before.has(name)).length;
+      const removed = [...before].filter(name => !names.includes(name)).length;
+      const question = t(
+        'Update "{0}" with this file? {1} modules added, {2} removed.',
+        pack.name,
+        added,
+        removed,
+      );
+      if (!window.confirm(question)) return;
+      const modules = await this.#resolveModules(
+        names,
+        pack.odoo_version,
+        pack,
+      );
+      updatePack(pack.id, {modules, wildcards});
+      this.renderPacks();
+      this.renderStats();
+    } catch (err) {
+      window.alert(t('Could not save it: {0}', err.message));
+    }
+  }
+
+  // Into the text box, to be read (parseModuleList) like something pasted.
+  async onLoadFile(ev) {
+    const [file] = ev.target.files;
+    if (!file) return;
+    this.queryId('pack_dialog_modules').value = await file.text();
+    // The same file can be loaded again after editing it.
+    ev.target.value = '';
+  }
+
   async onSubmitPack(ev) {
     ev.preventDefault();
     const plan = ev.submitter?.value === 'plan';
     const error = this.queryId('pack_dialog_error');
     const name = this.queryId('pack_dialog_name').value.trim();
     const odoo_version = this.queryId('pack_dialog_version').value;
-    const names = [
-      ...new Set(
-        this.queryId('pack_dialog_modules').value.match(/[\w-]+/g) ?? [],
-      ),
-    ];
+    const text = this.queryId('pack_dialog_modules').value;
+    let list;
+    try {
+      list = parseModuleList(text);
+    } catch (err) {
+      error.textContent = t('That addons.yaml is not valid: {0}', err.message);
+      return;
+    }
+    const {names} = list;
+    // A plain list says nothing of the wildcards the pack had.
+    const wildcards = text.includes(':')
+      ? list.wildcards
+      : (this.#editing?.wildcards ?? {});
     if (plan && !names.length) {
       error.textContent = t('Add at least one module to plan its migration.');
       return;
@@ -136,13 +234,17 @@ class Favorites extends Component {
     const buttons = ev.target.querySelectorAll('button');
     buttons.forEach(btn => (btn.disabled = true));
     try {
-      const modules = await this.#resolveModules(names, odoo_version);
-      const values = {name, odoo_version, modules};
+      const modules = await this.#resolveModules(
+        names,
+        odoo_version,
+        this.#editing,
+      );
+      const values = {name, odoo_version, modules, wildcards};
       let id = this.#editing?.id;
       if (id) {
         updatePack(id, values);
       } else {
-        id = createPack(name, odoo_version, modules).id;
+        id = createPack(name, odoo_version, modules, wildcards).id;
       }
       this.queryId('pack_dialog').close();
       if (plan) {
@@ -161,9 +263,9 @@ class Favorites extends Component {
 
   // Names -> pack modules: the ones the edited pack already had at that
   // version stay as they are, the rest get the organization that has them.
-  async #resolveModules(names, odoo_version) {
-    const same_version = this.#editing?.odoo_version === odoo_version;
-    const kept = (same_version ? this.#editing.modules : []).filter(
+  async #resolveModules(names, odoo_version, pack) {
+    const same_version = pack?.odoo_version === odoo_version;
+    const kept = (same_version ? pack.modules : []).filter(
       m => m.org && names.includes(m.technical_name),
     );
     const known = new Set(kept.map(m => m.technical_name));
@@ -215,20 +317,30 @@ class Favorites extends Component {
     }
   }
 
-  createPackCard(pack) {
+  createPackCard(pack, is_open) {
     const card = document.createElement('div');
     card.className = 'card pack-card';
+    card.dataset.packId = pack.id;
 
     const header = document.createElement('div');
     header.className =
       'card-header d-flex flex-wrap align-items-center justify-content-between gap-3';
 
-    const title = document.createElement('span');
+    const title = document.createElement('button');
+    title.type = 'button';
     title.className = 'pack-card-title fw-semibold';
+    title.setAttribute('aria-expanded', String(is_open));
+    title.addEventListener('click', () => {
+      this.#opened.set(pack.id, !is_open);
+      this.renderPacks();
+      this.query(
+        `[data-pack-id="${CSS.escape(pack.id)}"] .pack-card-title`,
+      )?.focus();
+    });
     const title_icon = document.createElement('span');
     title_icon.className = 'pack-card-icon material-icons';
     title_icon.setAttribute('aria-hidden', 'true');
-    title_icon.textContent = 'inventory_2';
+    title_icon.textContent = is_open ? 'expand_less' : 'expand_more';
     title.appendChild(title_icon);
     const title_name = document.createElement('span');
     title_name.className = 'pack-card-name';
@@ -320,6 +432,16 @@ class Favorites extends Component {
     edit_item.appendChild(edit_btn);
     menu.appendChild(edit_item);
 
+    if (pack.modules.length > 0 && pack.odoo_version) {
+      const deps_item = document.createElement('li');
+      const deps_link = document.createElement('a');
+      deps_link.className = 'dropdown-item';
+      deps_link.href = `/doodba/dependency-resolver?pack=${encodeURIComponent(pack.id)}`;
+      deps_link.textContent = t('Resolve dependencies');
+      deps_item.appendChild(deps_link);
+      menu.appendChild(deps_item);
+    }
+
     const delete_item = document.createElement('li');
     const delete_btn = document.createElement('button');
     delete_btn.type = 'button';
@@ -341,6 +463,11 @@ class Favorites extends Component {
 
     header.appendChild(actions);
     card.appendChild(header);
+
+    // Closed: no tiles, hundreds of packs may hold thousands of modules.
+    if (!is_open) {
+      return card;
+    }
 
     const body = document.createElement('div');
     body.className = 'card-body';
@@ -366,19 +493,38 @@ class Favorites extends Component {
       }
     }
     card.appendChild(body);
+    const wildcards = wildcardNames(pack.wildcards);
+    if (wildcards.length) {
+      const note = document.createElement('p');
+      note.className = 'text-body-secondary small px-3 pb-3 mb-0';
+      note.textContent = t(
+        'Taken whole in the addons.yaml, so their modules are not listed: {0}',
+        wildcards.join(', '),
+      );
+      card.appendChild(note);
+    }
 
     return card;
   }
 
   renderPacks() {
     const container = this.queryId('packs_list');
-    const empty = this.queryId('packs_empty');
     const packs = getPacks();
-    container.textContent = '';
-    empty.classList.toggle('d-none', packs.length > 0);
-    for (const pack of packs) {
-      container.appendChild(this.createPackCard(pack));
-    }
+    const search = this.queryId('packs_search');
+    // Few packs: nothing to search, and all open.
+    const few = packs.length <= 3;
+    search.hidden = few;
+    const term = few ? '' : filterTerm(search);
+    const found = packs.filter(pack =>
+      `${pack.name} ${pack.odoo_version}`.toLowerCase().includes(term),
+    );
+    this.queryId('packs_empty').classList.toggle('d-none', packs.length > 0);
+    this.queryId('packs_no_match').hidden = !packs.length || found.length > 0;
+    container.replaceChildren(
+      ...found.map(pack =>
+        this.createPackCard(pack, this.#opened.get(pack.id) ?? few),
+      ),
+    );
   }
 }
 

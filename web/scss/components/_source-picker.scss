@@ -1,0 +1,83 @@
+// Copyright 2026 Alexandre D. Díaz
+// partials/source_picker.html, inside the shadow root of the plan and the resolver.
+.source-picker {
+    input[type="search"] {
+        width: 100%;
+        padding: 0.6rem 0.9rem;
+        font: inherit;
+        color: var(--bs-body-color);
+        background-color: var(--ommd-panel, var(--bs-body-bg));
+        border: 1px solid var(--bs-border-color);
+        border-radius: var(--bs-border-radius-lg);
+
+        &:focus-visible {
+            border-color: var(--ommd-accent);
+            outline: 2px solid var(--ommd-glow);
+        }
+    }
+
+    section {
+        margin-top: 1.5rem;
+    }
+
+    header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.6rem;
+    }
+
+    h2 {
+        margin: 0;
+        font-size: 1.05rem;
+    }
+
+    p {
+        margin: 0.6rem 0 0;
+        color: var(--bs-secondary-color);
+
+        &:empty {
+            display: none;
+        }
+    }
+
+    ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+        gap: 0.6rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    a {
+        color: inherit;
+        text-decoration: none;
+
+        &:hover,
+        &:focus-visible {
+            border-color: var(--ommd-accent);
+        }
+    }
+
+    li a {
+        display: block;
+        height: 100%;
+        padding: 0.6rem 0.9rem;
+        background-color: var(--bs-tertiary-bg);
+        border: 1px solid var(--bs-border-color-translucent);
+        border-radius: var(--bs-border-radius-lg);
+
+        strong {
+            display: block;
+            overflow-wrap: anywhere;
+        }
+
+        span {
+            font-size: 0.85rem;
+            color: var(--bs-secondary-color);
+        }
+    }
+}

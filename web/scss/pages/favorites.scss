@@ -7,6 +7,12 @@
     border: 1px solid var(--bs-border-color-translucent);
     border-radius: var(--bs-border-radius-lg);
 
+    // An addons.yaml is over it.
+    &.is-drop-target {
+        border-color: var(--ommd-accent);
+        box-shadow: 0 0 0 3px var(--ommd-glow);
+    }
+
     .card-header {
         padding: 1rem 1.25rem;
         background-color: var(--bs-tertiary-bg);
@@ -21,9 +27,15 @@
 
 .pack-card-title {
     display: flex;
+    flex: 1 1 12rem;
     align-items: center;
     gap: 0.65rem;
     min-width: 0;
+    padding: 0;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
 
     .pack-card-icon {
         font-size: 1.25rem;
