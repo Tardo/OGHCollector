@@ -2741,23 +2741,8 @@ msgstr "Sen rexistro. A túa lista gárdase só neste navegador."
 msgid "Your list is saved only in this browser."
 msgstr "A túa lista gárdase só neste navegador."
 
-msgid "Choose a module"
-msgstr "Escolle un módulo"
-
-msgid "Versions, dependencies, license, activity and what its code does, before you install it."
-msgstr "Versións, dependencias, licenza, actividade e que fai o seu código, antes de instalalo."
-
-msgid "Check vulnerabilities"
-msgstr "Revisa vulnerabilidades"
-
 msgid "Modules whose Python dependencies have published security advisories."
 msgstr "Módulos cuxas dependencias Python teñen avisos de seguridade publicados."
-
-msgid "Follow the community"
-msgstr "Segue a comunidade"
-
-msgid "How far each Odoo version is, open migration pull requests and who is contributing."
-msgstr "Como vai cada versión de Odoo, que pull requests de migración hai abertos e quen contribúe."
 
 msgid "Choose an environment"
 msgstr "Escolle un contorno"
@@ -2804,3 +2789,45 @@ msgstr "Gardar e planificar migración"
 #: web/js
 msgid "Click or drag to try again."
 msgstr "Fai clic ou arrastra para volver tentalo."
+
+msgid "{0} modules for Odoo {1} are not available in {2} yet. Do you use any of them?"
+msgstr "{0} módulos para Odoo {1} aínda non están dispoñibles en {2}. Usas algún?"
+
+msgid "What each Odoo version kept and what it left behind"
+msgstr "Que conservou cada versión de Odoo e que deixou atrás"
+
+msgid "{0} modules from {1} repositories. Pick a version to see them one by one."
+msgstr "{0} módulos de {1} repositorios. Escolle unha versión para velos un a un."
+
+msgid "{0} to {1}: {2} kept, {3} new, {4} in a migration PR, {5} not ported"
+msgstr "De {0} a {1}: {2} conservados, {3} novos, {4} nun PR de migración, {5} sen portar"
+
+msgid "{0}: {1} modules"
+msgstr "{0}: {1} módulos"
+
+msgid "Not ported"
+msgstr "Sen portar"
+
+msgid "In a migration PR"
+msgstr "Nun PR de migración"
+
+msgid "New in that version"
+msgstr "Novos nesa versión"
+
+msgid "Kept from the previous one"
+msgstr "Conservados da anterior"
+
+msgid "Also here"
+msgstr "Tamén aquí"
+
+msgid "{0} published advisories in the Python dependencies of {1} modules."
+msgstr "{0} avisos publicados nas dependencias Python de {1} módulos."
+
+msgid "Which module pulls in which, drawn as a map."
+msgstr "Que módulo arrastra a cal, debuxado como un mapa."
+
+msgid "The modules that adapt Odoo to each country."
+msgstr "Os módulos que adaptan Odoo a cada país."
+
+msgid "Activity, contributors and open pull requests, version by version."
+msgstr "Actividade, contribuidores e pull requests abertos, versión a versión."

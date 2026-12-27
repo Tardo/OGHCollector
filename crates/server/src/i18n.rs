@@ -107,9 +107,13 @@ pub fn set_render_lang(lang: &'static str) {
     RENDER_LANG.with(|l| l.set(lang));
 }
 
+pub fn render_lang() -> &'static str {
+    RENDER_LANG.with(|l| l.get())
+}
+
 /// `i18n_js()` template function: the browser's catalog (JSON object) for the current render.
 pub fn i18n_js(_state: &State) -> Value {
-    let lang = RENDER_LANG.with(|l| l.get());
+    let lang = render_lang();
     let json = CATALOGS.get(lang).map_or("{}", |c| c.js_json.as_str());
     Value::from_safe_string(if json.is_empty() {
         "{}".into()
@@ -123,7 +127,7 @@ pub fn i18n_js(_state: &State) -> Value {
 /// that isn't already safe markup is escaped, so `{{ "Found {0} modules"|t(n) }}` and
 /// `{{ "Edit {0}"|t(code_html) }}` are both safe.
 pub fn t(_state: &State, text: String, args: Rest<Value>) -> Value {
-    let lang = RENDER_LANG.with(|l| l.get());
+    let lang = render_lang();
     let text = CATALOGS
         .get(lang)
         .and_then(|c| c.all.get(&text).cloned())

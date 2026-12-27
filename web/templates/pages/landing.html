@@ -8,39 +8,70 @@
 {% endblock %}
 {% block content %}
 {{ super() }}
+{% set latest = d.versions[0] if d.versions else none %}
+{% set pending = latest.in_progress + latest.not_started if latest and latest.prev_version else 0 %}
+
 <section class="landing-hero">
-    <h1>{{ "Know what your next Odoo upgrade takes"|t }}</h1>
-    <p>{{ "Paste the modules you have installed and see which ones are ready, which are in a pull request and which are left to port."|t }}</p>
-    <div class="landing-actions">
-        <a class="btn btn-primary" href="/favorites?new=1"><span class="material-icons" aria-hidden="true">upgrade</span> {{ "Plan my migration"|t }}</a>
-        <button type="button" class="btn btn-outline-secondary" data-search-open><span class="material-icons" aria-hidden="true">search</span> {{ "Search a module"|t }}</button>
+    <h1>{% if pending %}{{ "{0} modules for Odoo {1} are not available in {2} yet. Do you use any of them?"|t((pending | num), latest.prev_version, latest.version) }}{% else %}{{ "Know what your next Odoo upgrade takes"|t }}{% endif %}</h1>
+    <div class="landing-start">
+        <p>{{ "Paste the modules you have installed and see which ones are ready, which are in a pull request and which are left to port."|t }}</p>
+        <div class="landing-actions">
+            <a class="btn btn-primary btn-lg" href="/favorites?new=1">{{ "Plan my migration"|t }}</a>
+            <button type="button" class="btn btn-outline-secondary btn-lg" data-search-open><span class="material-icons" aria-hidden="true">search</span> {{ "Search a module"|t }}</button>
+        </div>
+        <p class="landing-note">{% if AUTH_ENABLED %}{{ "Your list is saved only in this browser."|t }}{% else %}{{ "No sign-up. Your list is saved only in this browser."|t }}{% endif %}</p>
     </div>
-    <p class="landing-note">{{ "No sign-up. Your list is saved only in this browser."|t if not AUTH_ENABLED else "Your list is saved only in this browser."|t }}</p>
 </section>
 
-{% if d.versions %}
-<dl class="landing-figures">
-    <div><dt>{{ "Modules"|t }}</dt><dd>{{ d.modules_total | num }}</dd></div>
-    <div><dt>{{ "Repositories"|t }}</dt><dd>{{ d.repositories_total | num }}</dd></div>
-    <div><dt>{{ "Odoo versions"|t }}</dt><dd>{{ d.versions[-1].version }}{% if d.versions | length > 1 %} &ndash; {{ d.versions[0].version }}{% endif %}</dd></div>
-</dl>
+{% if jumps | length > 1 %}
+<section class="landing-jumps" aria-labelledby="jumps-title">
+    <header>
+        <h2 id="jumps-title">{{ "What each Odoo version kept and what it left behind"|t }}</h2>
+        <p>{{ "{0} modules from {1} repositories. Pick a version to see them one by one."|t((d.modules_total | num), (d.repositories_total | num)) }}</p>
+    </header>
+    <div class="jumps-chart">
+    <div class="jumps-scale" aria-hidden="true">
+        {% for t in ticks %}<span style="bottom: {{ t[1] }}%"><b>{{ t[0] | num }}</b></span>{% endfor %}
+    </div>
+    <ol class="jumps">
+        {% for j in jumps %}
+        {% set v = j.row %}
+        <li style="--i: {{ loop.index0 }}"{% if loop.last %} class="is-latest"{% endif %}>
+            {% if v.prev_version %}
+            {% set about = "{0} to {1}: {2} kept, {3} new, {4} in a migration PR, {5} not ported"|t(v.prev_version, v.version, ((v.modules - v.new_modules) | num), (v.new_modules | num), (v.in_progress | num), (v.not_started | num)) %}
+            <a href="/migration?from={{ v.prev_version | urlencode }}&amp;to={{ v.version | urlencode }}" title="{{ about }}" aria-label="{{ about }}">
+            {% else %}
+            <a href="/modules" title="{{ "{0}: {1} modules"|t(v.version, (v.modules | num)) }}" aria-label="{{ "{0}: {1} modules"|t(v.version, (v.modules | num)) }}">
+            {% endif %}
+                <span class="jump-stack" aria-hidden="true">
+                    {% if j.left %}<span class="is-left" style="height: {{ j.left }}%"></span>{% endif %}
+                    {% if j.pr %}<span class="is-pr" style="height: {{ j.pr }}%"></span>{% endif %}
+                    {% if j.new %}<span class="is-new" style="height: {{ j.new }}%"></span>{% endif %}
+                    {% if j.kept %}<span class="is-kept" style="height: {{ j.kept }}%"></span>{% endif %}
+                    {% if loop.last and j.kept + j.new > 10 %}<b class="jump-total" style="bottom: {{ j.kept + j.new }}%">{{ v.modules | num }}</b>{% endif %}
+                </span>
+                <span class="jump-version" aria-hidden="true">{{ v.version | replace(".0", "") }}</span>
+            </a>
+        </li>
+        {% endfor %}
+    </ol>
+    </div>
+    <ul class="jumps-legend">
+        <li><i class="is-left"></i>{{ "Not ported"|t }}</li>
+        <li><i class="is-pr"></i>{{ "In a migration PR"|t }}</li>
+        <li><i class="is-new"></i>{{ "New in that version"|t }}</li>
+        <li><i class="is-kept"></i>{{ "Kept from the previous one"|t }}</li>
+    </ul>
+</section>
 {% endif %}
 
-<div class="landing-cards">
-    <a class="landing-card" href="/modules">
-        <span class="material-icons" aria-hidden="true">extension</span>
-        <h2>{{ "Choose a module"|t }}</h2>
-        <p>{{ "Versions, dependencies, license, activity and what its code does, before you install it."|t }}</p>
-    </a>
-    <a class="landing-card" href="/osv">
-        <span class="material-icons" aria-hidden="true">gpp_maybe</span>
-        <h2>{{ "Check vulnerabilities"|t }}</h2>
-        <p>{{ "Modules whose Python dependencies have published security advisories."|t }}</p>
-    </a>
-    <a class="landing-card" href="/overview">
-        <span class="material-icons" aria-hidden="true">space_dashboard</span>
-        <h2>{{ "Follow the community"|t }}</h2>
-        <p>{{ "How far each Odoo version is, open migration pull requests and who is contributing."|t }}</p>
-    </a>
-</div>
+<nav class="landing-more" aria-labelledby="more-title">
+    <h2 id="more-title">{{ "Also here"|t }}</h2>
+    <ul>
+        <li><a href="/osv">{{ "Vulnerabilities"|t }}</a> {% if d.osv_advisories %}{{ "{0} published advisories in the Python dependencies of {1} modules."|t((d.osv_advisories | num), (d.osv_modules | num)) }}{% else %}{{ "Modules whose Python dependencies have published security advisories."|t }}{% endif %}</li>
+        <li><a href="/atlas">{{ "Dependency atlas"|t }}</a> {{ "Which module pulls in which, drawn as a map."|t }}</li>
+        <li><a href="/localization">{{ "Localizations"|t }}</a> {{ "The modules that adapt Odoo to each country."|t }}</li>
+        <li><a href="/overview">{{ "Overview"|t }}</a> {{ "Activity, contributors and open pull requests, version by version."|t }}</li>
+    </ul>
+</nav>
 {% endblock %}

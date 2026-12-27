@@ -198,10 +198,14 @@ pub fn thousands(n: i64) -> String {
     out
 }
 
-/// `num` filter: integers get thousands separators, anything else prints as is.
+/// `num` filter: integers get the thousands separator of the page's language ("1,472" reads as a
+/// decimal in Spanish and Galician), anything else prints as is.
 pub fn num(value: Value) -> String {
     i64::try_from(value.clone())
-        .map(thousands)
+        .map(|n| match crate::i18n::render_lang() {
+            "en" => thousands(n),
+            _ => thousands(n).replace(',', "."),
+        })
         .unwrap_or_else(|_| value.to_string())
 }
 
@@ -364,6 +368,9 @@ mod tests {
         assert_eq!(num((-1234567).into()), "-1,234,567");
         assert_eq!(num(999.into()), "999");
         assert_eq!(num(18.5.into()), "18.5");
+        crate::i18n::set_render_lang("es");
+        assert_eq!(num(19879.into()), "19.879");
+        crate::i18n::set_render_lang("en");
         let initials = |name: &str| {
             avatar(name.into())
                 .get_attr("initials")

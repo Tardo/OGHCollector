@@ -1,85 +1,230 @@
 // Copyright 2026 Alexandre D. Díaz
+// The chart is the page's one loud element: everything around it stays plain.
+
 .landing-hero {
-    max-width: 46rem;
-    margin: clamp(1rem, 6vh, 4rem) auto 2.5rem;
-    text-align: center;
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 1.5rem 4rem;
+    margin: clamp(0.5rem, 4vh, 2.5rem) 0 clamp(2rem, 6vh, 3.5rem);
 
     h1 {
-        font-size: clamp(1.75rem, 4.5vw, 2.75rem);
+        margin: 0;
+        font-size: clamp(2rem, 4.4vw, 3.75rem);
         font-weight: 700;
+        line-height: 1.04;
+        letter-spacing: -0.045em;
         text-wrap: balance;
     }
 
     p {
-        margin: 1rem auto 0;
-        max-width: 38rem;
+        margin: 0;
+        max-width: 38ch;
         font-size: 1.1rem;
         color: var(--bs-secondary-color);
     }
 
     .landing-note { font-size: 0.85rem; }
+
+    @media (max-width: 1100px) { grid-template-columns: minmax(0, 1fr); }
 }
 
 .landing-actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
     gap: 0.75rem;
-    margin-top: 1.75rem;
+    margin: 1.5rem 0 0.85rem;
+
+    .btn { font-size: 1rem; }
 }
 
-.landing-figures {
+// ---- What each version kept and left behind ----
+
+.landing-jumps {
+    // The colours of the migration plan's bar.
+    --jump-pr: #e0a02e;
+    --jump-h: clamp(13rem, 38vh, 24rem);
+    --jump-left: color-mix(in srgb, var(--bs-secondary-color) 60%, transparent);
+
+    header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.25rem 2rem;
+        margin-bottom: 1.25rem;
+    }
+
+    h2 { margin: 0; font-size: 1.3rem; }
+    p { margin: 0; color: var(--bs-secondary-color); }
+
+    .is-kept { background: var(--ommd-accent); }
+    .is-new { background: color-mix(in srgb, var(--ommd-accent) 45%, var(--bs-body-bg)); }
+    .is-pr { background: var(--jump-pr); }
+
+    // Not there: an empty outline over the modules that are.
+    .is-left {
+        border: 1px dashed var(--jump-left);
+        background: repeating-linear-gradient(
+            -45deg,
+            color-mix(in srgb, var(--jump-left) 22%, transparent) 0 1px,
+            transparent 1px 7px
+        );
+    }
+}
+
+.jumps-chart {
+    position: relative;
+    padding-left: 3.25rem;
+}
+
+// Behind the bars; its height leaves out the baseline, like the percentages of the bars.
+.jumps-scale {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 3.25rem;
+    height: calc(var(--jump-h) - 2px);
+
+    span {
+        position: absolute;
+        right: 0;
+        left: 0;
+        border-top: 1px solid var(--bs-border-color-translucent);
+    }
+
+    b {
+        position: absolute;
+        right: calc(100% + 0.6rem);
+        font-size: 0.75rem;
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+        color: var(--bs-secondary-color);
+        transform: translateY(-50%);
+    }
+}
+
+// Modules that version has: just under the top of the solid part.
+.jump-total {
+    position: absolute;
+    right: 0;
+    left: 0;
+    padding-top: 0.3rem;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--bs-body-bg);
+    transform: translateY(100%);
+}
+
+// Narrow: the figures sit on their lines, over the short old columns, and the bars keep the width.
+@media (max-width: 767.98px) {
+    .jumps-chart { padding-left: 0; }
+
+    .jumps-scale {
+        left: 0;
+
+        b { right: auto; left: 0; transform: translateY(-100%); }
+    }
+
+    .jump-total { display: none; }
+}
+
+.jumps {
+    position: relative;
+    display: flex;
+    gap: clamp(3px, 0.7vw, 12px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li { flex: 1 1 0; min-width: 0; }
+
+    a {
+        display: block;
+        color: var(--bs-secondary-color);
+        text-align: center;
+        text-decoration: none;
+    }
+
+    a:hover, a:focus-visible, .is-latest a { color: var(--bs-body-color); }
+    a:hover .jump-stack, a:focus-visible .jump-stack { background: var(--ommd-glow); }
+}
+
+.jump-stack {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    position: relative;
+    height: var(--jump-h);
+    border-bottom: 2px solid var(--bs-border-color);
+
+    > span {
+        flex: none;
+        transform-origin: bottom;
+    }
+}
+
+.jump-version {
+    display: block;
+    padding-top: 0.45rem;
+    font-family: 'Space Grotesk', 'DM Sans', system-ui, sans-serif;
+    font-size: clamp(0.8rem, 1.5vw, 1.35rem);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .jump-stack {
+        animation: jump-rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+        animation-delay: calc(var(--i) * 35ms);
+    }
+
+    @keyframes jump-rise {
+        from { clip-path: inset(100% 0 0 0); }
+        to { clip-path: inset(0); }
+    }
+}
+
+.jumps-legend {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
-    gap: 1rem 3.5rem;
-    margin-bottom: 2.5rem;
-    text-align: center;
+    gap: 0.35rem 1.5rem;
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
 
-    dt {
-        font-size: 0.85rem;
-        font-weight: 400;
-        color: var(--bs-secondary-color);
-    }
-
-    dd {
-        margin: 0;
-        font-size: 1.5rem;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
+    i {
+        display: inline-block;
+        width: 0.85rem;
+        height: 0.85rem;
+        margin-right: 0.45rem;
+        vertical-align: -0.1rem;
     }
 }
 
-.landing-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-    gap: 1rem;
-    max-width: 64rem;
-    margin: 0 auto;
-}
+// ---- Below the chart ----
 
-.landing-card {
-    padding: 1.25rem;
-    color: inherit;
-    text-decoration: none;
-    background: var(--ommd-panel) var(--ommd-sheen);
-    border: 1px solid var(--bs-border-color-translucent);
-    border-radius: var(--bs-border-radius-lg);
-    box-shadow: var(--ommd-edge), var(--ommd-shadow);
+.landing-more {
+    margin-top: clamp(2rem, 6vh, 3.5rem);
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--bs-border-color);
 
-    &:hover { border-color: var(--ommd-accent); }
+    ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+        gap: 1.25rem 2rem;
+        margin: 1rem 0 0;
+        padding: 0;
+        list-style: none;
+    }
 
-    .material-icons { color: var(--ommd-accent); }
+    li { color: var(--bs-secondary-color); }
 
-    h2 {
-        margin: 0.5rem 0 0.35rem;
-        font-size: 1.05rem;
+    a {
+        display: block;
+        margin-bottom: 0.15rem;
         font-weight: 600;
-    }
-
-    p {
-        margin: 0;
-        font-size: 0.9rem;
-        color: var(--bs-secondary-color);
     }
 }
