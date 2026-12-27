@@ -37,6 +37,34 @@
     }
 }
 
+.module-tile-unindexed {
+    border: 1px dashed var(--bs-warning-border-subtle);
+    background-color: var(--bs-warning-bg-subtle);
+
+    &:hover {
+        border-color: var(--bs-warning);
+        transform: none;
+    }
+
+    .module-tile-link:hover .module-tile-name {
+        color: inherit;
+    }
+
+    .module-tile-meta,
+    .module-tile-icon-generic.material-icons {
+        color: var(--bs-warning-text-emphasis);
+    }
+
+    .module-tile-meta {
+        white-space: normal;
+    }
+
+    .module-tile-icon-generic.material-icons {
+        background-color: transparent;
+        border-color: var(--bs-warning-border-subtle);
+    }
+}
+
 .module-tile-link {
     display: flex;
     align-items: center;

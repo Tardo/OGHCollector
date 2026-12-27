@@ -21,7 +21,9 @@ import {t} from '@app/utils/i18n';
 
 function createModuleTile(mod, onRemove, odoo_version) {
   const tile = document.createElement('div');
-  tile.className = 'module-tile';
+  tile.className = mod.org
+    ? 'module-tile'
+    : 'module-tile module-tile-unindexed';
   tile.appendChild(
     createModuleTileLink(
       mod,
@@ -350,6 +352,7 @@ class Favorites extends Component {
     count.className = 'badge text-bg-secondary';
     count.textContent = pack.modules.length;
     title.appendChild(count);
+    const unindexed = pack.modules.filter(mod => !mod.org).length;
     // Packs created before this field existed have no odoo_version - fall
     // back to the first known version rather than leaving Export broken.
     const version = pack.odoo_version || this.#odoo_versions[0]?.value;
@@ -359,6 +362,17 @@ class Favorites extends Component {
       version_badge.title = t('Odoo version this pack was built for');
       version_badge.textContent = version;
       title.appendChild(version_badge);
+    }
+    if (unindexed) {
+      const unindexed_badge = document.createElement('span');
+      unindexed_badge.className =
+        'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle';
+      unindexed_badge.title = t(
+        'This site has no data for them at Odoo {0}: private, renamed or misspelled. They are left out of the analysis.',
+        version,
+      );
+      unindexed_badge.textContent = t('{0} not indexed', unindexed);
+      title.appendChild(unindexed_badge);
     }
     header.appendChild(title);
 
@@ -478,7 +492,11 @@ class Favorites extends Component {
       body.appendChild(none);
     } else {
       body.className += ' module-tile-grid';
-      for (const mod of pack.modules) {
+      // Not indexed first: they are the ones to look at.
+      const sorted = pack.modules.toSorted(
+        (a, b) => Boolean(a.org) - Boolean(b.org),
+      );
+      for (const mod of sorted) {
         body.appendChild(
           createModuleTile(
             mod,

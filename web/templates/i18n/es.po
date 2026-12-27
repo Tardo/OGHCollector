@@ -2911,3 +2911,11 @@ msgstr "{0} más: escribe para encontrarlos."
 #: web/js
 msgid "No matches."
 msgstr "Sin coincidencias."
+
+#: web/js
+msgid "{0} not indexed"
+msgstr "{0} no indexados"
+
+#: web/js
+msgid "This site has no data for them at Odoo {0}: private, renamed or misspelled. They are left out of the analysis."
+msgstr "Este sitio no tiene datos suyos para Odoo {0}: son privados, cambiaron de nombre o están mal escritos. Quedan fuera del análisis."

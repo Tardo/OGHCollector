@@ -23,7 +23,7 @@ export function createModuleTileLink(mod, name, meta) {
     fallback.className =
       'module-tile-icon module-tile-icon-generic material-icons';
     fallback.setAttribute('aria-hidden', 'true');
-    fallback.textContent = 'inventory_2';
+    fallback.textContent = mod.org ? 'inventory_2' : 'help_outline';
     icon.replaceWith(fallback);
   };
   link.appendChild(icon);
