@@ -39,6 +39,7 @@ pub struct OGHServerConfig {
     health_score_enabled: bool,
     projects_enabled: bool,
     oca_must_have_enabled: bool,
+    landing_enabled: bool,
     cache_warmup: bool,
     auth_enabled: bool,
     auth_user_header: String,
@@ -112,6 +113,7 @@ impl OGHServerConfig {
         let health_score_enabled = settings.get_bool("health_score_enabled").unwrap_or(true);
         let projects_enabled = settings.get_bool("projects_enabled").unwrap_or(false);
         let oca_must_have_enabled = settings.get_bool("oca_must_have_enabled").unwrap_or(false);
+        let landing_enabled = settings.get_bool("landing_enabled").unwrap_or(false);
         let cache_warmup = settings.get_bool("cache_warmup").unwrap_or(true);
         let auth_enabled = settings.get_bool("auth_enabled").unwrap_or(false);
         let auth_user_header = settings
@@ -159,6 +161,7 @@ impl OGHServerConfig {
             health_score_enabled,
             projects_enabled,
             oca_must_have_enabled,
+            landing_enabled,
             cache_warmup,
             auth_enabled,
             auth_user_header,
@@ -248,6 +251,10 @@ impl OGHServerConfig {
 
     pub fn get_oca_must_have_enabled(&self) -> bool {
         self.oca_must_have_enabled
+    }
+
+    pub fn get_landing_enabled(&self) -> bool {
+        self.landing_enabled
     }
 
     pub fn get_mcp_url(&self) -> &String {

@@ -202,9 +202,6 @@ msgstr "Buscar contribuidores"
 msgid "+ Add to my Packs"
 msgstr "+ Añadir a mis packs"
 
-msgid "+ New pack"
-msgstr "+ Nuevo pack"
-
 msgid ", no PR open"
 msgstr ", sin PR abierta"
 
@@ -464,9 +461,6 @@ msgstr "Conversor Doodba"
 msgid "Doodba dependency resolver"
 msgstr "Resolutor de dependencias Doodba"
 
-msgid "Doodba migration plan"
-msgstr "Plan de migración Doodba"
-
 msgid "Doodba project of"
 msgstr "Proyecto Doodba de"
 
@@ -542,9 +536,6 @@ msgstr "Favoritos"
 
 msgid "Favorites & Packs"
 msgstr "Favoritos y packs"
-
-msgid "Favorites and packs are saved in this browser's local storage on this computer — they are never sent to the server, are not synced across devices or browsers, and are visible to anyone else who uses this browser profile. Clearing the browser's site data deletes them for good."
-msgstr "Los favoritos y packs se guardan en el almacenamiento local de este navegador, en este equipo: nunca se envían al servidor, no se sincronizan entre dispositivos o navegadores y los ve cualquiera que use este perfil del navegador. Borrar los datos del sitio los elimina para siempre."
 
 msgid "Fields"
 msgstr "Campos"
@@ -928,9 +919,6 @@ msgstr "Sin campos nuevos."
 msgid "No open PRs or security findings tracked."
 msgstr "Sin PRs abiertas ni hallazgos de seguridad seguidos."
 
-msgid "No packs yet — create one to group modules together."
-msgstr "Aún no hay packs: crea uno para agrupar módulos."
-
 msgid "No patches carried."
 msgstr "Sin parches aplicados."
 
@@ -994,9 +982,6 @@ msgstr "URL de la instancia de Odoo"
 
 msgid "Odoo loads one module per technical name: only one of these fits an addons path"
 msgstr "Odoo carga un módulo por nombre técnico: solo uno de estos cabe en un addons path"
-
-msgid "Odoo version for the new pack"
-msgstr "Versión de Odoo para el nuevo pack"
 
 msgid "Odoo versions"
 msgstr "Versiones de Odoo"
@@ -1268,6 +1253,7 @@ msgstr "Dependencias del sistema"
 msgid "TLS certificate"
 msgstr "Certificado TLS"
 
+#: web/js
 msgid "Plan migration"
 msgstr "Planificar migración"
 
@@ -1447,9 +1433,6 @@ msgstr "lo registra como renombrado o fusionado en uno que sí. Los renombrados 
 
 msgid "static analysis"
 msgstr "análisis estático"
-
-msgid "— that's what's actually blocking the jump. Modules never seen before show up as"
-msgstr "— que es lo que realmente bloquea el salto. Los módulos nunca vistos aparecen como"
 
 msgid "Language"
 msgstr "Idioma"
@@ -2029,20 +2012,12 @@ msgid "More actions"
 msgstr "Más acciones"
 
 #: web/js
-msgid "Rename"
-msgstr "Renombrar"
-
-#: web/js
 msgid "Delete pack"
 msgstr "Eliminar pack"
 
 #: web/js
 msgid "Delete pack \"{0}\"?"
 msgstr "¿Eliminar el pack \"{0}\"?"
-
-#: web/js
-msgid "Still loading Odoo versions - try again in a second."
-msgstr "Aún se cargan las versiones de Odoo: inténtalo de nuevo en un segundo."
 
 #: web/js
 msgid "Checking…"
@@ -2594,10 +2569,6 @@ msgid "All modules, {0} → {1}"
 msgstr "Todos los módulos, {0} → {1}"
 
 #: web/js
-msgid "Could not plan that list. Check its content and try again."
-msgstr "No se pudo planificar esa lista. Revisa su contenido e inténtalo de nuevo."
-
-#: web/js
 msgid "no older version collected"
 msgstr "sin versión anterior recopilada"
 
@@ -2665,15 +2636,6 @@ msgstr "Motivo"
 msgid "A rough size to sort the work, not hours. Porting only: data migration and testing are not included."
 msgstr "Una talla aproximada para ordenar el trabajo, no horas. Solo portar: no incluye migración de datos ni pruebas."
 
-msgid "Not a Doodba project? Paste the technical names of the installed modules. The list is not stored."
-msgstr "¿No es un proyecto Doodba? Pega los nombres técnicos de los módulos instalados. La lista no se guarda."
-
-msgid "Plan this list"
-msgstr "Planificar esta lista"
-
-msgid "The modules left to port at the last version get a rough size (S, M, L) with its reasons."
-msgstr "Los módulos que quedan por portar en la última versión reciben una talla aproximada (S, M, L) con sus motivos."
-
 #: web/js
 msgid "ready, with dependencies"
 msgstr "listos, con dependencias"
@@ -2713,3 +2675,132 @@ msgstr "Los hallazgos del análisis estático son para revisar, no vulnerabilida
 #: web/js
 msgid "unknown modules"
 msgstr "módulos desconocidos"
+
+#: web/js
+msgid "New pack or environment"
+msgstr "Nuevo pack o entorno"
+
+#: web/js
+msgid "Edit \"{0}\""
+msgstr "Editar «{0}»"
+
+#: web/js
+msgid "Edit"
+msgstr "Editar"
+
+#: web/js
+msgid "Add at least one module to plan its migration."
+msgstr "Añade al menos un módulo para planificar su migración."
+
+#: web/js
+msgid "Could not save it: {0}"
+msgstr "No se pudo guardar: {0}"
+
+#: web/js
+msgid "not indexed for Odoo {0}"
+msgstr "no indexado para Odoo {0}"
+
+#: web/js
+msgid "No modules in this pack yet."
+msgstr "Este pack aún no tiene módulos."
+
+#: web/js
+msgid "{0} modules"
+msgstr "{0} módulos"
+
+#: web/js
+msgid "Could not load the project addons."
+msgstr "No se pudieron cargar los addons del proyecto."
+
+#: web/js
+msgid "Could not plan this environment."
+msgstr "No se pudo planificar este entorno."
+
+#: web/js
+msgid "That environment is not saved in this browser."
+msgstr "Ese entorno no está guardado en este navegador."
+
+msgid "Home"
+msgstr "Inicio"
+
+msgid "Know what your next Odoo upgrade takes"
+msgstr "Descubre qué necesita tu próxima migración de Odoo"
+
+msgid "Paste the modules you have installed and see which ones are ready, which are in a pull request and which are left to port."
+msgstr "Pega los módulos que tienes instalados y mira cuáles están listos, cuáles están en un pull request y cuáles quedan por portar."
+
+msgid "Plan my migration"
+msgstr "Planificar mi migración"
+
+msgid "Search a module"
+msgstr "Buscar un módulo"
+
+msgid "No sign-up. Your list is saved only in this browser."
+msgstr "Sin registro. Tu lista se guarda solo en este navegador."
+
+msgid "Your list is saved only in this browser."
+msgstr "Tu lista se guarda solo en este navegador."
+
+msgid "Choose a module"
+msgstr "Elige un módulo"
+
+msgid "Versions, dependencies, license, activity and what its code does, before you install it."
+msgstr "Versiones, dependencias, licencia, actividad y qué hace su código, antes de instalarlo."
+
+msgid "Check vulnerabilities"
+msgstr "Revisa vulnerabilidades"
+
+msgid "Modules whose Python dependencies have published security advisories."
+msgstr "Módulos cuyas dependencias Python tienen avisos de seguridad publicados."
+
+msgid "Follow the community"
+msgstr "Sigue a la comunidad"
+
+msgid "How far each Odoo version is, open migration pull requests and who is contributing."
+msgstr "Cómo va cada versión de Odoo, qué pull requests de migración hay abiertos y quién contribuye."
+
+msgid "Choose an environment"
+msgstr "Elige un entorno"
+
+msgid "An environment is a pack with the modules you have installed. It is saved in this browser."
+msgstr "Un entorno es un pack con los módulos que tienes instalados. Se guarda en este navegador."
+
+msgid "New environment"
+msgstr "Nuevo entorno"
+
+msgid "Or use a Doodba project"
+msgstr "O usa un proyecto Doodba"
+
+msgid "What your modules need to reach another Odoo version: ready, in a pull request, left to port (with a rough size) or unknown to this site. Dependencies are resolved again at every version in between."
+msgstr "Qué necesitan tus módulos para llegar a otra versión de Odoo: listos, en un pull request, por portar (con una talla aproximada) o desconocidos para este sitio. Las dependencias se resuelven de nuevo en cada versión intermedia."
+
+msgid "Up to {0} modules."
+msgstr "Hasta {0} módulos."
+
+msgid "Favorites and packs are saved in this browser's local storage on this computer — the server doesn't store them (it only reads the module names to look them up or plan a migration), they are not synced across devices or browsers, and are visible to anyone else who uses this browser profile. Clearing the browser's site data deletes them for good."
+msgstr "Los favoritos y packs se guardan en el almacenamiento local de este navegador, en este equipo: el servidor no los almacena (solo lee los nombres de los módulos para buscarlos o planificar una migración), no se sincronizan entre dispositivos o navegadores y los ve cualquiera que use este perfil del navegador. Borrar los datos del sitio los elimina para siempre."
+
+msgid "Packs and environments"
+msgstr "Packs y entornos"
+
+msgid "Group modules to share or export them, or save the ones you have installed as an environment and plan its migration."
+msgstr "Agrupa módulos para compartirlos o exportarlos, o guarda los que tienes instalados como un entorno y planifica su migración."
+
+msgid "+ New"
+msgstr "+ Nuevo"
+
+msgid "Nothing here yet — create one and paste your installed modules."
+msgstr "Aún no hay nada: crea uno y pega tus módulos instalados."
+
+msgid "Choose…"
+msgstr "Elige…"
+
+msgid "Technical names, separated by spaces, commas or lines. For an addons.yaml use the migration plan page."
+msgstr "Nombres técnicos, separados por espacios, comas o líneas. Para un addons.yaml usa la página del plan de migración."
+
+msgid "Save and plan migration"
+msgstr "Guardar y planificar migración"
+
+#: web/js
+msgid "Click or drag to try again."
+msgstr "Haz clic o arrastra para volver a intentarlo."

@@ -17,7 +17,7 @@
 </header>
 
 <div class="alert alert-warning" role="alert">
-    <strong>{{ "Stored only in this browser."|t }}</strong> {{ "Favorites and packs are saved in this browser's local storage on this computer — they are never sent to the server, are not synced across devices or browsers, and are visible to anyone else who uses this browser profile. Clearing the browser's site data deletes them for good."|t }}
+    <strong>{{ "Stored only in this browser."|t }}</strong> {{ "Favorites and packs are saved in this browser's local storage on this computer — the server doesn't store them (it only reads the module names to look them up or plan a migration), they are not synced across devices or browsers, and are visible to anyone else who uses this browser profile. Clearing the browser's site data deletes them for good."|t }}
 </div>
 
 <mirlo-favorites></mirlo-favorites>
@@ -54,18 +54,43 @@
 </section>
 
 <section id="packs_section">
-    <div class="d-flex align-items-center justify-content-between mb-3">
-        <h2 class="fs-4 mb-0">{{ "Packs"|t }}</h2>
-        <div class="d-flex gap-2">
-            <select class="form-select form-select-sm w-auto" id="new_pack_version" aria-label="{{ 'Odoo version for the new pack'|t }}"></select>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="new_pack_btn">{{ "+ New pack"|t }}</button>
+    <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+        <div>
+            <h2 class="fs-4 mb-0">{{ "Packs and environments"|t }}</h2>
+            <p class="text-body-secondary small mb-0">{{ "Group modules to share or export them, or save the ones you have installed as an environment and plan its migration."|t }}</p>
         </div>
+        <button type="button" class="btn btn-primary btn-sm text-nowrap" id="new_pack_btn">{{ "+ New"|t }}</button>
     </div>
     <div id="packs_list" class="d-flex flex-column gap-4"></div>
     <div id="packs_empty" class="empty-state d-none">
         <span class="empty-state-icon material-icons" aria-hidden="true">inventory_2</span>
-        <p class="mb-0">{{ "No packs yet — create one to group modules together."|t }}</p>
+        <p class="mb-0">{{ "Nothing here yet — create one and paste your installed modules."|t }}</p>
     </div>
 </section>
+
+<dialog class="pack-dialog" id="pack_dialog" aria-labelledby="pack_dialog_title">
+    <form id="pack_dialog_form">
+        <h2 class="h5" id="pack_dialog_title"></h2>
+        <div class="pack-dialog-row">
+            <div>
+                <label class="form-label" for="pack_dialog_name">{{ "Name"|t }}</label>
+                <input type="text" class="form-control" id="pack_dialog_name" required pattern=".*\S.*" maxlength="80" autocomplete="off">
+            </div>
+            <div>
+                <label class="form-label" for="pack_dialog_version">{{ "Odoo version"|t }}</label>
+                <select class="form-select" id="pack_dialog_version" required><option value="">{{ "Choose…"|t }}</option></select>
+            </div>
+        </div>
+        <label class="form-label" for="pack_dialog_modules">{{ "Modules"|t }}</label>
+        <textarea class="form-control font-monospace" id="pack_dialog_modules" rows="10" spellcheck="false" placeholder="sale_order_type&#10;web_responsive" aria-describedby="pack_dialog_help"></textarea>
+        <p class="form-text" id="pack_dialog_help">{{ "Technical names, separated by spaces, commas or lines. For an addons.yaml use the migration plan page."|t }}</p>
+        <p class="text-danger small" id="pack_dialog_error" role="alert"></p>
+        <div class="pack-dialog-actions">
+            <button type="button" class="btn btn-outline-secondary" id="pack_dialog_cancel">{{ "Cancel"|t }}</button>
+            <button type="submit" class="btn btn-outline-secondary" value="save">{{ "Save"|t }}</button>
+            <button type="submit" class="btn btn-primary" value="plan">{{ "Save and plan migration"|t }}</button>
+        </div>
+    </form>
+</dialog>
 </template>
 {% endblock %}

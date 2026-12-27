@@ -31,7 +31,10 @@ export function showDragPanelError(panel_el, message) {
   icon.className = 'material-icons';
   icon.setAttribute('aria-hidden', 'true');
   icon.textContent = 'warning';
-  text_el.replaceChildren(icon, ` ${message} Click or drag to try again.`);
+  text_el.replaceChildren(
+    icon,
+    ` ${message} ${t('Click or drag to try again.')}`,
+  );
 }
 
 // file.type (MIME) is unreliable for YAML - browsers report

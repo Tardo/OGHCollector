@@ -10,12 +10,13 @@ use sqlitedb::{models, Pool};
 
 // Only the pages a search engine should actually index: static, no
 // query-string variants, no per-user/localStorage-only pages like
-// /favorites or /pack, no dev-tool pages (doodba/osv/logs/api/mcp, hidden
+// /favorites or /pack, no dev-tool pages (osv/logs/api/mcp and the other doodba ones, hidden
 // behind the navbar's `dev-only` user/dev mode switch).
 const STATIC_PATHS: &[&[&str]] = &[
     &[],
     &["modules"],
     &["migration"],
+    &["doodba", "migration"],
     &["committers"],
     &["atlas"],
     &["localization"],
@@ -57,7 +58,13 @@ fn build_sitemap(base: &Url, conn: &mut SqliteConnection) -> String {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
-    for segments in STATIC_PATHS {
+    // Without a landing page `/` is the Overview already.
+    let overview: &[&[&str]] = if SERVER_CONFIG.get_landing_enabled() {
+        &[&["overview"]]
+    } else {
+        &[]
+    };
+    for segments in STATIC_PATHS.iter().chain(overview) {
         body.push_str(&format!(
             "  <url><loc>{}</loc></url>\n",
             page_url(base, segments)

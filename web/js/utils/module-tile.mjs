@@ -6,7 +6,10 @@
 export function createModuleTileLink(mod, name, meta) {
   const link = document.createElement('a');
   link.className = 'module-tile-link';
-  link.href = `/module/${encodeURIComponent(mod.org)}/${encodeURIComponent(mod.technical_name)}`;
+  // No `org`: this site doesn't know the module, so it has no page nor icon.
+  if (mod.org) {
+    link.href = `/module/${encodeURIComponent(mod.org)}/${encodeURIComponent(mod.technical_name)}`;
+  }
 
   const icon = document.createElement('img');
   icon.className = 'module-tile-icon';
@@ -23,8 +26,12 @@ export function createModuleTileLink(mod, name, meta) {
     fallback.textContent = 'inventory_2';
     icon.replaceWith(fallback);
   };
-  icon.src = `/common/odoo/module/${encodeURIComponent(mod.org)}/${encodeURIComponent(mod.technical_name)}/icon`;
   link.appendChild(icon);
+  if (mod.org) {
+    icon.src = `/common/odoo/module/${encodeURIComponent(mod.org)}/${encodeURIComponent(mod.technical_name)}/icon`;
+  } else {
+    icon.onerror();
+  }
 
   const body = document.createElement('span');
   body.className = 'module-tile-body';

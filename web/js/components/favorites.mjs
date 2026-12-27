@@ -10,20 +10,22 @@ import {
   removeFavorite,
   removeFromPack,
   createPack,
-  renamePack,
+  updatePack,
 } from '@app/utils/favorites-store';
 import {exportPackZip} from '@app/utils/pack-export';
 import {createModuleTileLink} from '@app/utils/module-tile';
 import {t} from '@app/utils/i18n';
 
-function createModuleTile(mod, onRemove) {
+function createModuleTile(mod, onRemove, odoo_version) {
   const tile = document.createElement('div');
   tile.className = 'module-tile';
   tile.appendChild(
     createModuleTileLink(
       mod,
       mod.name || mod.technical_name,
-      `${mod.org} · ${mod.technical_name}`,
+      mod.org
+        ? `${mod.org} · ${mod.technical_name}`
+        : t('not indexed for Odoo {0}', odoo_version),
     ),
   );
 
@@ -49,6 +51,8 @@ class Favorites extends Component {
   // Packs created before the odoo_version field existed fall back to the first
   // known version; every pack card shares this list.
   #odoo_versions = [];
+  // The pack the dialog edits, null for a new one.
+  #editing = null;
 
   onSetup() {
     Component.disableShadow();
@@ -58,7 +62,12 @@ class Favorites extends Component {
       pack_modules: {id: 'stat_pack_modules'},
     });
     Component.useEvents({
-      new_pack_btn: {mode: 'id', events: {click: this.onClickNewPack}},
+      new_pack_btn: {mode: 'id', events: {click: () => this.openPackDialog()}},
+      pack_dialog_form: {mode: 'id', events: {submit: this.onSubmitPack}},
+      pack_dialog_cancel: {
+        mode: 'id',
+        events: {click: () => this.queryId('pack_dialog').close()},
+      },
     });
     Component.useFetchData({
       odoo_versions: {
@@ -81,28 +90,102 @@ class Favorites extends Component {
 
   onStart() {
     super.onStart();
-    const version_select = this.queryId('new_pack_version');
+    const version_select = this.queryId('pack_dialog_version');
     for (const {value} of this.#odoo_versions) {
       version_select.add(new Option(value));
     }
     this.renderFavorites();
     this.renderPacks();
     this.renderStats();
+    // From the landing page and the migration plan: straight to a new one.
+    if (new URLSearchParams(window.location.search).has('new')) {
+      this.openPackDialog();
+    }
   }
 
-  onClickNewPack() {
-    const version_select = this.queryId('new_pack_version');
-    if (!version_select.value) {
-      window.alert(t('Still loading Odoo versions - try again in a second.'));
+  openPackDialog(pack = null) {
+    this.#editing = pack;
+    this.queryId('pack_dialog_title').textContent = pack
+      ? t('Edit "{0}"', pack.name)
+      : t('New pack or environment');
+    this.queryId('pack_dialog_name').value = pack?.name ?? '';
+    this.queryId('pack_dialog_version').value = pack?.odoo_version ?? '';
+    this.queryId('pack_dialog_modules').value = (pack?.modules ?? [])
+      .map(m => m.technical_name)
+      .join('\n');
+    this.queryId('pack_dialog_error').textContent = '';
+    this.queryId('pack_dialog').showModal();
+  }
+
+  async onSubmitPack(ev) {
+    ev.preventDefault();
+    const plan = ev.submitter?.value === 'plan';
+    const error = this.queryId('pack_dialog_error');
+    const name = this.queryId('pack_dialog_name').value.trim();
+    const odoo_version = this.queryId('pack_dialog_version').value;
+    const names = [
+      ...new Set(
+        this.queryId('pack_dialog_modules').value.match(/[\w-]+/g) ?? [],
+      ),
+    ];
+    if (plan && !names.length) {
+      error.textContent = t('Add at least one module to plan its migration.');
       return;
     }
-    const name = window.prompt('Pack name:')?.trim();
-    if (!name) {
-      return;
+    error.textContent = '';
+    const buttons = ev.target.querySelectorAll('button');
+    buttons.forEach(btn => (btn.disabled = true));
+    try {
+      const modules = await this.#resolveModules(names, odoo_version);
+      const values = {name, odoo_version, modules};
+      let id = this.#editing?.id;
+      if (id) {
+        updatePack(id, values);
+      } else {
+        id = createPack(name, odoo_version, modules).id;
+      }
+      this.queryId('pack_dialog').close();
+      if (plan) {
+        window.location.href = `/doodba/migration?pack=${encodeURIComponent(id)}`;
+        return;
+      }
+      this.renderPacks();
+      this.renderStats();
+    } catch (err) {
+      // Still open, with what was typed.
+      error.textContent = t('Could not save it: {0}', err.message);
+    } finally {
+      buttons.forEach(btn => (btn.disabled = false));
     }
-    createPack(name, version_select.value);
-    this.renderPacks();
-    this.renderStats();
+  }
+
+  // Names -> pack modules: the ones the edited pack already had at that
+  // version stay as they are, the rest get the organization that has them.
+  async #resolveModules(names, odoo_version) {
+    const same_version = this.#editing?.odoo_version === odoo_version;
+    const kept = (same_version ? this.#editing.modules : []).filter(
+      m => m.org && names.includes(m.technical_name),
+    );
+    const known = new Set(kept.map(m => m.technical_name));
+    const asked = names.filter(name => !known.has(name));
+    if (!asked.length) return kept;
+    const form_data = new FormData();
+    form_data.append('odoo_version', odoo_version);
+    asked.forEach(name => form_data.append('modules', name));
+    const res = await fetch('/doodba/converter/addons', {
+      method: 'POST',
+      body: form_data,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const orgs = new Map(
+      (await res.json()).map(m => [m.technical_name, m.organization]),
+    );
+    return kept.concat(
+      asked.map(technical_name => ({
+        org: orgs.get(technical_name) ?? '',
+        technical_name,
+      })),
+    );
   }
 
   renderStats() {
@@ -138,7 +221,7 @@ class Favorites extends Component {
 
     const header = document.createElement('div');
     header.className =
-      'card-header d-flex align-items-center justify-content-between gap-3';
+      'card-header d-flex flex-wrap align-items-center justify-content-between gap-3';
 
     const title = document.createElement('span');
     title.className = 'pack-card-title fw-semibold';
@@ -168,7 +251,15 @@ class Favorites extends Component {
     header.appendChild(title);
 
     const actions = document.createElement('div');
-    actions.className = 'd-flex align-items-center gap-3 flex-shrink-0';
+    actions.className = 'd-flex flex-wrap align-items-center gap-2';
+
+    if (pack.modules.length > 0 && pack.odoo_version) {
+      const plan_link = document.createElement('a');
+      plan_link.className = 'btn btn-sm btn-primary';
+      plan_link.href = `/doodba/migration?pack=${encodeURIComponent(pack.id)}`;
+      plan_link.textContent = t('Plan migration');
+      actions.appendChild(plan_link);
+    }
 
     if (pack.modules.length > 0 && version) {
       const export_btn = document.createElement('button');
@@ -204,7 +295,7 @@ class Favorites extends Component {
       actions.appendChild(share_btn);
     }
 
-    // Rename/delete are infrequent - tuck them behind a kebab menu so the
+    // Edit/delete are infrequent - tuck them behind a kebab menu so the
     // header doesn't read as a wall of buttons next to Export/Share.
     const more_wrap = document.createElement('div');
     more_wrap.className = 'dropdown';
@@ -220,21 +311,14 @@ class Favorites extends Component {
     const menu = document.createElement('ul');
     menu.className = 'dropdown-menu dropdown-menu-end';
 
-    const rename_item = document.createElement('li');
-    const rename_btn = document.createElement('button');
-    rename_btn.type = 'button';
-    rename_btn.className = 'dropdown-item';
-    rename_btn.textContent = t('Rename');
-    rename_btn.addEventListener('click', () => {
-      const name = window.prompt('Pack name:', pack.name)?.trim();
-      if (!name) {
-        return;
-      }
-      renamePack(pack.id, name);
-      this.renderPacks();
-    });
-    rename_item.appendChild(rename_btn);
-    menu.appendChild(rename_item);
+    const edit_item = document.createElement('li');
+    const edit_btn = document.createElement('button');
+    edit_btn.type = 'button';
+    edit_btn.className = 'dropdown-item';
+    edit_btn.textContent = t('Edit');
+    edit_btn.addEventListener('click', () => this.openPackDialog(pack));
+    edit_item.appendChild(edit_btn);
+    menu.appendChild(edit_item);
 
     const delete_item = document.createElement('li');
     const delete_btn = document.createElement('button');
@@ -261,17 +345,23 @@ class Favorites extends Component {
     const body = document.createElement('div');
     body.className = 'card-body';
     if (pack.modules.length === 0) {
-      body.innerHTML =
-        '<p class="text-body-secondary mb-0">No modules in this pack yet.</p>';
+      const none = document.createElement('p');
+      none.className = 'text-body-secondary mb-0';
+      none.textContent = t('No modules in this pack yet.');
+      body.appendChild(none);
     } else {
       body.className += ' module-tile-grid';
       for (const mod of pack.modules) {
         body.appendChild(
-          createModuleTile(mod, removed => {
-            removeFromPack(pack.id, removed);
-            this.renderPacks();
-            this.renderStats();
-          }),
+          createModuleTile(
+            mod,
+            removed => {
+              removeFromPack(pack.id, removed);
+              this.renderPacks();
+              this.renderStats();
+            },
+            version,
+          ),
         );
       }
     }

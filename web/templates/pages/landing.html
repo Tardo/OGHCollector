@@ -1,0 +1,46 @@
+{# Copyright 2026 Alexandre D. Díaz #}
+{% extends "minimal_layout.html" %}
+{% set meta_title = "Home" %}
+{% set meta_description = "Plan an Odoo upgrade from your list of modules, find any OCA or community module, and see which ones have known vulnerabilities." %}
+{% block base_head_content %}
+{{ super() }}
+    <link type="text/css" rel="stylesheet" href="/static/auto/web/scss/pages/landing.css">
+{% endblock %}
+{% block content %}
+{{ super() }}
+<section class="landing-hero">
+    <h1>{{ "Know what your next Odoo upgrade takes"|t }}</h1>
+    <p>{{ "Paste the modules you have installed and see which ones are ready, which are in a pull request and which are left to port."|t }}</p>
+    <div class="landing-actions">
+        <a class="btn btn-primary" href="/favorites?new=1"><span class="material-icons" aria-hidden="true">upgrade</span> {{ "Plan my migration"|t }}</a>
+        <button type="button" class="btn btn-outline-secondary" data-search-open><span class="material-icons" aria-hidden="true">search</span> {{ "Search a module"|t }}</button>
+    </div>
+    <p class="landing-note">{{ "No sign-up. Your list is saved only in this browser."|t if not AUTH_ENABLED else "Your list is saved only in this browser."|t }}</p>
+</section>
+
+{% if d.versions %}
+<dl class="landing-figures">
+    <div><dt>{{ "Modules"|t }}</dt><dd>{{ d.modules_total | num }}</dd></div>
+    <div><dt>{{ "Repositories"|t }}</dt><dd>{{ d.repositories_total | num }}</dd></div>
+    <div><dt>{{ "Odoo versions"|t }}</dt><dd>{{ d.versions[-1].version }}{% if d.versions | length > 1 %} &ndash; {{ d.versions[0].version }}{% endif %}</dd></div>
+</dl>
+{% endif %}
+
+<div class="landing-cards">
+    <a class="landing-card" href="/modules">
+        <span class="material-icons" aria-hidden="true">extension</span>
+        <h2>{{ "Choose a module"|t }}</h2>
+        <p>{{ "Versions, dependencies, license, activity and what its code does, before you install it."|t }}</p>
+    </a>
+    <a class="landing-card" href="/osv">
+        <span class="material-icons" aria-hidden="true">gpp_maybe</span>
+        <h2>{{ "Check vulnerabilities"|t }}</h2>
+        <p>{{ "Modules whose Python dependencies have published security advisories."|t }}</p>
+    </a>
+    <a class="landing-card" href="/overview">
+        <span class="material-icons" aria-hidden="true">space_dashboard</span>
+        <h2>{{ "Follow the community"|t }}</h2>
+        <p>{{ "How far each Odoo version is, open migration pull requests and who is contributing."|t }}</p>
+    </a>
+</div>
+{% endblock %}

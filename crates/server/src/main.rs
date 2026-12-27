@@ -272,6 +272,12 @@ async fn main() -> std::io::Result<()> {
             .service(routes::common::route_odoo_module_descriptions)
             .service(routes::common::route_odoo_module_icon)
             .service(routes::common::route_odoo_committer_list)
+            // Before the Overview, which also answers `/`: the first match wins.
+            .configure(|cfg| {
+                if SERVER_CONFIG.get_landing_enabled() {
+                    cfg.service(routes::landing::route);
+                }
+            })
             .service(routes::dashboard::route)
             .service(routes::localization::route)
             .service(routes::localization::route_modules)

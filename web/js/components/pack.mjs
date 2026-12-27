@@ -29,9 +29,9 @@ function renderModuleList(shared, info_by_key) {
       createModuleTileLink(
         mod,
         (info?.found && info.name) || mod.technical_name,
-        found
-          ? `${mod.org} · ${mod.technical_name}`
-          : `${mod.org} · ${t('not found')}`,
+        [mod.org, found ? mod.technical_name : t('not found')]
+          .filter(Boolean)
+          .join(' · '),
       ),
     );
     container.appendChild(tile);

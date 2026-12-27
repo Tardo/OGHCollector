@@ -56,8 +56,8 @@ OGHCOLLECTOR_FORCE_REANALYZE=1 cargo run --bin collector -- OCA 18.0
 - **Version comparison**: "Compare" on a module page (or `GET /v1/compare/{module}?from=&to=`, MCP
   `compare_module_versions`) shows what changed between two Odoo versions: manifest, dependencies,
   models/fields/methods, views and HTTP routes.
-- **Migration plan**: `/doodba/migration` takes a Doodba project, an `addons.yaml` or a pasted list of
-  installed modules (not stored) and classifies them at every version up to the target. The ones left
+- **Migration plan**: `/doodba/migration` takes a Doodba project, an `addons.yaml` or an environment (a
+  pack in `/favorites` with your installed modules, kept in the browser only) and classifies them at every version up to the target. The ones left
   to port get a rough size (S/M/L) with its reasons; criteria in `/about#migration`.
   It also lists what to review first today: modules with known vulnerabilities in their Python
   dependencies or grave security findings. Odoo's own modules

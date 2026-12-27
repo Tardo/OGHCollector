@@ -30,6 +30,7 @@ export default [
     input: [
       'web/js/main.mjs',
       'web/js/pages/dashboard.mjs',
+      'web/js/pages/landing.mjs',
       'web/js/pages/localization.mjs',
       'web/js/pages/osv.mjs',
       'web/js/pages/migration.mjs',

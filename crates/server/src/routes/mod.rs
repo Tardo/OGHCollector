@@ -11,6 +11,7 @@ pub mod dashboard;
 pub mod doodba_tools;
 pub mod favorites;
 pub mod feed;
+pub mod landing;
 pub mod localization;
 pub mod logs;
 pub mod mcp_info;

@@ -1,5 +1,5 @@
 // Copyright Alexandre D. Díaz
-//! Overview (`/`): where each Odoo version stands (modules, migration from the
+//! Overview (`/overview`, and `/` unless `landing_enabled`): where each Odoo version stands (modules, migration from the
 //! previous version, open migration PRs, security findings), what's missing
 //! in the newest one (the top of `/migration`'s list for that pair), recent
 //! activity and the sources behind it. Per-version PR/security figures come
@@ -10,7 +10,7 @@ use crate::utils::pct;
 use oghutils::version::odoo_version_i32_to_string;
 use std::collections::{BTreeMap, HashSet};
 
-use actix_web::{get, web, HttpRequest, Responder, Result};
+use actix_web::{routes, web, HttpRequest, Responder, Result};
 use cached::{proc_macro::cached, stores::TimedSizedCache};
 use chrono::Datelike;
 use diesel::sqlite::SqliteConnection;
@@ -165,7 +165,7 @@ fn collector_status(conn: &mut SqliteConnection) -> Option<CollectorStatus> {
     "#,
     convert = r#"{ workspace.to_string() }"#
 )]
-fn compute_dashboard_data(
+pub(crate) fn compute_dashboard_data(
     conn: &mut SqliteConnection,
     all: &mut SqliteConnection, // every workspace, for `compute_migration_data`
     workspace: &str,
@@ -365,7 +365,9 @@ fn compute_dashboard_data(
     }
 }
 
+#[routes]
 #[get("/")]
+#[get("/overview")]
 pub async fn route(
     pool: OwnAreaPool,
     all: web::Data<Pool>,

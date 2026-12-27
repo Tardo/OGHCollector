@@ -257,6 +257,7 @@ pub fn get_minijinja_context(req: &HttpRequest) -> Value {
         SCAN_ENABLED => SERVER_CONFIG.get_scan_enabled(),
         PROJECTS_ENABLED => SERVER_CONFIG.get_projects_enabled(),
         OCA_MUST_HAVE_ENABLED => SERVER_CONFIG.get_oca_must_have_enabled(),
+        LANDING_ENABLED => SERVER_CONFIG.get_landing_enabled(),
         AUTH_ENABLED => SERVER_CONFIG.get_auth_enabled(),
         MCP_URL => SERVER_CONFIG.get_mcp_url().clone(),
         API_ENABLED => SERVER_CONFIG.get_api_enabled(),

@@ -124,17 +124,68 @@
     }
 }
 
-#doodba_migration_plan_paste {
-    margin-top: 1rem;
+#doodba_migration_plan_packs {
+    margin-bottom: 0.75rem;
 
-    label {
-        display: block;
-        margin-bottom: 0.35rem;
+    h2 {
+        margin: 0 0 0.6rem;
+        font-size: 1.05rem;
     }
 
-    button {
-        margin-top: 0.5rem;
+    h2:last-child {
+        margin-top: 1.75rem;
+    }
+
+    p {
+        margin: 0 0 0.6rem;
+        color: var(--bs-secondary-color);
+    }
+
+    ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+        gap: 0.75rem;
+        margin: 0 0 0.75rem;
+        padding: 0;
+        list-style: none;
+    }
+
+    ul:empty {
+        display: none;
+    }
+
+    a {
         color: inherit;
-        font: inherit;
+        text-decoration: none;
+
+        &:hover,
+        &:focus-visible {
+            border-color: var(--ommd-accent);
+        }
     }
+
+    li a {
+        display: block;
+        height: 100%;
+        padding: 0.8rem 1rem;
+        background-color: var(--bs-tertiary-bg);
+        border: 1px solid var(--bs-border-color-translucent);
+        border-radius: var(--bs-border-radius-lg);
+
+        strong {
+            display: block;
+            overflow-wrap: anywhere;
+        }
+
+        span {
+            font-size: 0.85rem;
+            color: var(--bs-secondary-color);
+        }
+    }
+}
+
+// The whole panel is a way in here, not the page: shorter than in the other tools.
+#doodba_migration_plan_drag_panel {
+    height: auto;
+    min-height: 9rem;
 }

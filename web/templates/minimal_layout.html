@@ -66,7 +66,7 @@
     "committers": "Explore", "committer": "Explore",
     "osv": "Security", "scan": "Security",
     "favorites": "Workspace", "pack": "Workspace",
-    "projects": "Doodba", "project": "Doodba", "doodba_converter": "Doodba", "doodba_dep_resolver": "Doodba", "doodba_migration_plan": "Doodba",
+    "projects": "Doodba", "project": "Doodba", "doodba_converter": "Doodba", "doodba_dep_resolver": "Doodba", "doodba_migration_plan": "Workspace",
     "api": "Developer", "mcp_info": "Developer", "logs": "Developer", "workflows": "Developer"
 } %}
 {% set page_title = meta_title if meta_title is defined else "Overview" %}
@@ -89,7 +89,7 @@
             </div>
             <nav class="app-nav">
                 <ul>
-                    {{ nav_item("/", "space_dashboard", "Overview", page_name is defined and page_name == 'dashboard') }}
+                    {{ nav_item("/overview" if LANDING_ENABLED else "/", "space_dashboard", "Overview", page_name is defined and page_name == 'dashboard') }}
                 </ul>
                 <div class="app-nav-group">{{ "Explore"|t }}</div>
                 <ul>
@@ -112,6 +112,7 @@
                 <div class="app-nav-group">{{ "Workspace"|t }}</div>
                 <ul>
                     {{ nav_item("/favorites", "star", "Favorites & packs", page_name in ['favorites', 'pack']) }}
+                    {{ nav_item("/doodba/migration", "upgrade", "Migration plan", page_name == 'doodba_migration_plan') }}
                 </ul>
                 <div class="app-nav-group{{ not PROJECTS_ENABLED and ' dev-only' or '' }}">{{ "Doodba"|t }}</div>
                 <ul>
@@ -120,7 +121,6 @@
                     {% endif %}
                     {{ nav_item("/doodba/converter", "swap_horiz", "Converter", page_name == 'doodba_converter', "dev-only") }}
                     {{ nav_item("/doodba/dependency-resolver", "account_tree", "Dependency resolver", page_name == 'doodba_dep_resolver', "dev-only") }}
-                    {{ nav_item("/doodba/migration", "upgrade", "Migration plan", page_name == 'doodba_migration_plan', "dev-only") }}
                 </ul>
                 <div class="app-nav-group dev-only">{{ "Developer"|t }}</div>
                 <ul class="dev-only">

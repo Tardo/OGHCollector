@@ -61,21 +61,22 @@ export function getPacks() {
 }
 
 // Packs are built for one Odoo version (module availability/size/export all
-// depend on it) - odoo_version is required at creation, not settable later
-// except by converting a shared pack on /pack (see pages/pack.mjs).
-export function createPack(name, odoo_version) {
+// depend on it) - odoo_version is required at creation. A pack is also what
+// /doodba/migration plans (an "environment"): a module this site doesn't know
+// at that version is kept with an empty `org`.
+export function createPack(name, odoo_version, modules = []) {
   const packs = getPacks();
-  const pack = {id: makeId(), name, odoo_version, modules: []};
+  const pack = {id: makeId(), name, odoo_version, modules};
   packs.push(pack);
   writeList(PACKS_KEY, packs);
   return pack;
 }
 
-export function renamePack(id, name) {
+export function updatePack(id, values) {
   const packs = getPacks();
   const pack = packs.find(p => p.id === id);
   if (pack) {
-    pack.name = name;
+    Object.assign(pack, values);
     writeList(PACKS_KEY, packs);
   }
 }
