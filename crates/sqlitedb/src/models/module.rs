@@ -1722,7 +1722,7 @@ pub fn add(conn: &mut SqliteConnection, module_info: &ManifestInfo) -> QueryResu
 /// re-analyzed when this changes even if its branch never gets another commit. Bump it whenever any
 /// of those three change. Here because server and mcp must know which stored analyses are outdated
 /// from the moment they're deployed.
-pub const ANALYSIS_VERSION: i32 = 8;
+pub const ANALYSIS_VERSION: i32 = 10;
 
 /// Stamps which `ANALYSIS_VERSION` produced this module's stored analysis (0: none, or it failed).
 pub fn set_analysis_version(

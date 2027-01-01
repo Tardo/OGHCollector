@@ -941,7 +941,10 @@ mod template_tests {
                 },
                 "views": [],
                 "controllers": [],
-                "models": [],
+                "models": [{"model_name":"x.doc", "fields":[], "methods":[], "attrs":{
+                    "model_warnings":[{"kind":"dotted","items":["@api.onchange","_change","partner_id.name"],"file":"doc.py","line":8}],
+                    "tracking_without_thread":{"fields":["state","ref"], "file":"doc.py", "line":3}
+                }}],
                 "health": {"score": 62, "grade": "fair", "factors": [
                     {"name": "Security", "points": null, "detail": "No code analysis"},
                     {"name": "Activity", "points": 20, "detail": "Last human commit 8 months ago"},
@@ -964,6 +967,8 @@ mod template_tests {
             assert!(html.contains(&format!(
                 "https://github.com/{org}/{repo}/blob/18.0/{path}/models/test.py#L42"
             )));
+            assert!(html.contains("state, ref") && html.contains("doc.py#L3"));
+            assert!(html.contains("partner_id.name") && html.contains("doc.py#L8"));
             // Findings pane: minor findings listed, ids carry the version.
             assert!(html.contains("minor msg") && html.contains(">MINOR_X</span>"));
             assert!(html.contains(&format!(

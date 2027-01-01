@@ -2919,3 +2919,15 @@ msgstr "{0} non indexados"
 #: web/js
 msgid "This site has no data for them at Odoo {0}: private, renamed or misspelled. They are left out of the analysis."
 msgstr "Este sitio non ten datos seus para Odoo {0}: son privados, cambiaron de nome ou están mal escritos. Quedan fóra da análise."
+
+msgid "These fields enable tracking, but their models do not inherit mail.thread in this module. Check whether another addon provides it or remove tracking."
+msgstr "Estes campos activan o seguimento, pero os seus modelos non herdan de mail.thread neste módulo. Comproba se outro módulo achega esa herdanza ou elimina tracking."
+
+msgid "A later declaration replaces this field or method in the same class. Use separate names."
+msgstr "Outra declaración substitúe este campo ou método na mesma clase. Usa nomes distintos."
+
+msgid "The default is evaluated when the class loads. Pass the function without parentheses to refresh it for each record."
+msgstr "O valor predeterminado calcúlase ao cargar a clase. Pasa a función sen parénteses para actualizalo en cada rexistro."
+
+msgid "This decorator ignores dotted paths. Use a direct field name as the trigger."
+msgstr "Este decorador ignora as rutas con puntos. Usa un campo directo como desencadeante."

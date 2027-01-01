@@ -81,9 +81,14 @@
 {% set n_missing = missing and (missing.symbols | length) or 0 %}
 {% set n_leftover = leftover and (leftover.symbols | length) or 0 %}
 {% set n_mig = n_notes + n_missing + n_leftover %}
-{% if n_sec or n_lic or n_mig %}
+{% set tracking = module.models | selectattr('attrs.tracking_without_thread') | list %}
+{% set checks = namespace(count=tracking|length) %}
+{% for mdl in module.models if mdl.attrs.model_warnings %}
+    {% set checks.count = checks.count + (mdl.attrs.model_warnings | length) %}
+{% endfor %}
+{% if n_sec or n_lic or n_mig or checks.count %}
 {% set fid = 'findings-' ~ (module.odoo_version | replace('.', '-')) %}
-{% set first = n_sec and 'security' or (n_lic and 'license' or 'migration') %}
+{% set first = n_sec and 'security' or (n_lic and 'license' or (n_mig and 'migration' or 'models')) %}
 {% macro finding_tab(key, icon, label, count, extra_class) %}
         <li class="nav-item{{ extra_class }}" role="presentation"><button class="nav-link{{ first == key and ' active' or '' }}{{ not count and ' disabled' or '' }}" id="{{ fid }}-{{ key }}-tab" data-bs-toggle="pill" data-bs-target="#{{ fid }}-{{ key }}" type="button" role="tab" aria-controls="{{ fid }}-{{ key }}" aria-selected="{{ first == key and 'true' or 'false' }}"><span class="material-icons" aria-hidden="true">{{ icon }}</span> {{ label }} {{ caller() }}</button></li>
 {% endmacro %}
@@ -104,6 +109,9 @@
     <ul class="nav nav-pills" role="tablist">
         {% call finding_tab('security', 'shield', "Security"|t, n_sec, ' dev-only') %}<span class="badge text-bg-danger" title="{{ 'Grave findings'|t }}">{{ module.security_warnings | length }}</span><span class="badge text-bg-warning" title="{{ 'Minor findings'|t }}">{{ sec_minor | length }}</span>{% endcall %}
         {% call finding_tab('license', 'gavel', "License"|t, n_lic, '') %}<span class="badge {{ n_lic and lr.findings[0].severity == 'error' and 'text-bg-danger' or 'text-bg-light border' }}">{{ n_lic }}</span>{% endcall %}
+        {% if checks.count %}
+        {% call finding_tab('models', 'view_list', "Models"|t, checks.count, ' dev-only') %}<span class="badge text-bg-warning">{{ checks.count }}</span>{% endcall %}
+        {% endif %}
         {% call finding_tab('migration', 'build', "Migration"|t, n_mig, ' dev-only') %}<span class="badge text-bg-light border">{{ n_mig }}</span>{% endcall %}
     </ul>
     </header>
@@ -127,6 +135,31 @@
             </ul>
             <p class="mb-0 small text-body-secondary">{{ "Based on the manifest licenses of this module and everything it depends on: a heuristic to spot problems early, not legal advice."|t }} <a href="/about#licenses">{{ "Methodology"|t }}</a></p>
         </div>
+        {% if checks.count %}
+        <div class="tab-pane fade dev-only{{ first == 'models' and ' show active' or '' }}" id="{{ fid }}-models" role="tabpanel" aria-labelledby="{{ fid }}-models-tab">
+            {% if tracking %}
+            <p>{{ "These fields enable tracking, but their models do not inherit mail.thread in this module. Check whether another addon provides it or remove tracking."|t }}</p>
+            <ul>
+            {% for mdl in tracking %}
+                {% set issue = mdl.attrs.tracking_without_thread %}
+                <li><code>{{ mdl.model_name }}</code> &mdash; <code>{{ issue.fields | join(', ') }}</code>{{ source_link(issue) }}</li>
+            {% endfor %}
+            </ul>
+            {% endif %}
+            {% for mdl in module.models if mdl.attrs.model_warnings %}
+            <h3 class="subsection-title"><code>{{ mdl.model_name }}</code></h3>
+            <ul>
+            {% for issue in mdl.attrs.model_warnings %}
+                <li><code>{{ issue.items | join(', ') }}</code> &mdash;
+                    {% if issue.kind == 'shadowed' %}{{ "A later declaration replaces this field or method in the same class. Use separate names."|t }}
+                    {% elif issue.kind == 'frozen_default' %}{{ "The default is evaluated when the class loads. Pass the function without parentheses to refresh it for each record."|t }}
+                    {% elif issue.kind == 'dotted' %}{{ "This decorator ignores dotted paths. Use a direct field name as the trigger."|t }}
+                    {% endif %}{{ source_link(issue) }}</li>
+            {% endfor %}
+            </ul>
+            {% endfor %}
+        </div>
+        {% endif %}
         <div class="tab-pane fade findings-migration dev-only{{ first == 'migration' and ' show active' or '' }}" id="{{ fid }}-migration" role="tabpanel" aria-labelledby="{{ fid }}-migration-tab">
             {% if n_leftover %}
             <h3 class="subsection-title">{{ "Core symbols used but gone in {0}"|t((module.odoo_version)) }} <span class="badge text-bg-warning">{{ n_leftover }}</span></h3>

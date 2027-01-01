@@ -246,7 +246,89 @@ def _signature(func):
     return signature
 
 
-def _analyze_python_source(tree):
+def _tracking_candidate(node, path, tracked):
+    # Only plain, standalone persistent models. An external mixin, even one
+    # with an unrelated name, can supply mail.thread transitively.
+    if len(node.bases) != 1 or node.decorator_list or node.keywords:
+        return None
+    base = node.bases[0]
+    if not ((isinstance(base, ast.Name) and base.id == "Model")
+            or (isinstance(base, ast.Attribute) and base.attr == "Model"
+                and isinstance(base.value, ast.Name) and base.value.id == "models")):
+        return None
+    for stmt in node.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if stmt.name in ("_valid_field_parameter", "_track_get_fields", "_register_hook"):
+                return None
+            continue
+        if not isinstance(stmt, ast.Assign):
+            if not isinstance(stmt, (ast.Expr, ast.Pass)):
+                return None
+            continue
+        if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
+            return None
+        name = stmt.targets[0].id
+        if name in ("_inherit", "_inherits", "_register", "_abstract"):
+            return None
+    return {"file": path, "line": tracked[0][1], "fields": [n for n, _ in tracked]}
+
+
+def _model_warnings(node, path, field_nodes):
+    # Inspect class-level definitions only. Keep the final binding so that
+    # a discarded field doesn't also generate a stale-default warning.
+    bindings = {}
+    shadowed = {}
+    for stmt in node.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            name = stmt.name
+        elif stmt in field_nodes:
+            name = stmt.targets[0].id
+        else:
+            continue
+        previous = bindings.get(name)
+        if previous in field_nodes or (previous and stmt in field_nodes):
+            # A class may deliberately capture a previous binding as an
+            # alias or use it to construct its replacement.
+            if not any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
+                       for n in ast.walk(node)):
+                shadowed[name] = stmt.lineno
+        bindings[name] = stmt
+
+    issues = []
+    def report(kind, line, items):
+        issues.append({"kind": kind, "file": path, "line": line, "items": items})
+
+    for name, line in shadowed.items():
+        report("shadowed", line, [name])
+    for name, stmt in bindings.items():
+        if name in shadowed:
+            continue
+        if stmt in field_nodes:
+            if stmt.value.func.attr not in ("Date", "Datetime"):
+                continue
+            for kw in stmt.value.keywords:
+                call = kw.value
+                if kw.arg != "default" or not isinstance(call, ast.Call) or call.args or call.keywords:
+                    continue
+                if _expr_repr(call.func) in ("fields.Date.today", "fields.Datetime.now",
+                                             "fields.Datetime.today"):
+                    report("frozen_default", call.lineno, [name])
+        else:
+            for dec in stmt.decorator_list:
+                if not isinstance(dec, ast.Call):
+                    continue
+                decorator = _expr_repr(dec.func)
+                if decorator not in ("api.onchange", "api.constrains"):
+                    continue
+                dotted = [arg.value for arg in dec.args
+                          if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                          and "." in arg.value and all(x.isidentifier() for x in arg.value.split("."))]
+                if dotted:
+                    report("dotted", dec.lineno, ["@" + decorator, name, *dotted])
+    return issues
+
+
+def _analyze_python_source(tree, path):
     out = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef) or not _is_model_class(node):
@@ -255,6 +337,8 @@ def _analyze_python_source(tree):
         inherit_names = []
         model_attrs = {}
         fields = []
+        field_nodes = set()
+        tracked = []
         methods = []
         for base in node.bases:
             name = (
@@ -300,7 +384,12 @@ def _analyze_python_source(tree):
                 elif isinstance(stmt.value, ast.Call):
                     info = _field_info(stmt.value)
                     if info:
+                        field_nodes.add(stmt)
                         field_type, relation, attrs = info
+                        for kw in stmt.value.keywords:
+                            if kw.arg == "tracking" and isinstance(kw.value, ast.Constant):
+                                if isinstance(kw.value.value, int) and kw.value.value > 0:
+                                    tracked.append((target_name, kw.lineno))
                         fields.append(
                             {
                                 "name": target_name,
@@ -331,8 +420,12 @@ def _analyze_python_source(tree):
         if not effective_model:
             continue
         is_new_model = model_name is not None and model_name not in inherit_names
+        warnings = _safe(_model_warnings, node, path, field_nodes)
+        if warnings:
+            model_attrs["model_warnings"] = warnings
         out.append(
             {
+                "_tracking": _tracking_candidate(node, path, tracked) if tracked and is_new_model else None,
                 "class_name": node.name,
                 "model_name": effective_model,
                 "inherit_from": inherit_names,
@@ -2001,7 +2094,7 @@ def _demo_files(module_path):
     return set()
 
 
-def analyze_module(module_path):
+def analyze_module(module_path, version):
     views = []
     models = []
     records = []
@@ -2034,7 +2127,7 @@ def analyze_module(module_path):
                     skipped_files.append(rel_path)
                     continue
                 lines = source.splitlines()
-                found = _safe(_analyze_python_source, tree, default=False)
+                found = _safe(_analyze_python_source, tree, rel_path, default=False)
                 if found is False:
                     skipped_files.append(rel_path)
                 else:
@@ -2071,6 +2164,21 @@ def analyze_module(module_path):
     # The module folder name is its technical name, so refs like
     # "my_module.view_x" from inside my_module resolve locally too.
     _resolve_inherited_view_types(views, os.path.basename(os.path.normpath(module_path)))
+    # Wait for all files: an extension elsewhere can add mail.thread,
+    # override tracking or customize field validation.
+    extended = {parent for m in models for parent in m["inherit_from"]}
+    extended.update(("mail.thread", "base"))
+    seen = set()
+    for m in models:
+        if m["model_name"] in seen:
+            extended.add(m["model_name"])
+        seen.add(m["model_name"])
+    for m in models:
+        candidate = m.pop("_tracking", None)
+        if (candidate and version >= 130 and not skipped_files
+                and m["model_name"] not in extended
+                and len({f["name"] for f in m["fields"]}) == len(m["fields"])):
+            m["attrs"]["tracking_without_thread"] = candidate
     # A manifest literal_eval can't read: no demo info, records kept as data.
     demo = _safe(_demo_files, module_path, default=set())
     for r in records:
@@ -2581,7 +2689,9 @@ impl OGHCollectorAnalyzer {
             )?;
             let analyze_fn = module.getattr("analyze_module")?;
             let module_path_str = module_path.to_string_lossy().to_string();
-            analyze_fn.call1((module_path_str,))?.extract()
+            analyze_fn
+                .call1((module_path_str, self.version_odoo))?
+                .extract()
         });
         let json = result.map_err(|err| err.to_string())?;
         serde_json::from_str(&json).map_err(|err| err.to_string())
@@ -2789,6 +2899,111 @@ mod tests {
         );
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn model_warnings_distinguish_ignored_arguments_from_valid_patterns() {
+        let dir = std::env::temp_dir().join(format!("ogh-model-warnings-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("doc.py"),
+            r#"class Doc(models.Model):
+    _inherit = "sale.order"
+    stale = fields.Date(default=fields.Date.today())
+    fresh = fields.Date(default=fields.Date.today)
+    later = fields.Datetime(default=lambda self: fields.Datetime.now())
+    label = fields.Char()
+    def label(self): pass
+    ref = fields.Char()
+    ref = fields.Integer()
+    @api.onchange("partner_id", "partner_id.email")
+    def _changed(self): pass
+    @api.constrains("line_ids.qty")
+    def _check(self): pass
+    @api.depends("partner_id.name")
+    def _compute(self): pass
+    @api.onchange("partner_id")
+    def _valid(self): pass
+    @property
+    def prop(self): pass
+    @prop.setter
+    def prop(self, value): pass
+"#,
+        )
+        .unwrap();
+        let result = OGHCollectorAnalyzer::new(&180)
+            .analyze_module_source(&dir)
+            .unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        let issues = &result.models[0].attrs.as_ref().unwrap()["model_warnings"];
+        assert_eq!(
+            issues,
+            &serde_json::json!([
+                {"kind":"shadowed","file":"doc.py","line":7,"items":["label"]},
+                {"kind":"shadowed","file":"doc.py","line":9,"items":["ref"]},
+                {"kind":"frozen_default","file":"doc.py","line":3,"items":["stale"]},
+                {"kind":"dotted","file":"doc.py","line":10,"items":["@api.onchange","_changed","partner_id.email"]},
+                {"kind":"dotted","file":"doc.py","line":12,"items":["@api.constrains","_check","line_ids.qty"]}
+            ])
+        );
+    }
+
+    #[test]
+    fn tracking_requires_a_provably_standalone_model() {
+        let dir = std::env::temp_dir().join(format!("ogh-tracking-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("doc.py"),
+            r#"class Doc(models.Model):
+    _name = "x.doc"
+    state = fields.Char(tracking=True)
+    ref = fields.Char(tracking=2)
+    off = fields.Char(tracking=False)
+    zero = fields.Char(tracking=0)
+    unknown = fields.Char(tracking=FLAG)
+class Other(models.Model):
+    _name = "x.other"
+    _inherit = ["x.mixin"]
+    name = fields.Char(tracking=True)
+class Dynamic(models.Model):
+    _name = "x.dynamic"
+    _inherit = MIXINS
+    name = fields.Char(tracking=True)
+class Custom(models.Model):
+    _name = "x.custom"
+    name = fields.Char(tracking=True)
+    def _valid_field_parameter(self, field, name):
+        return True
+class Thread(models.Model):
+    _name = "x.thread"
+    _inherit = "mail.thread"
+    name = fields.Char(tracking=True)
+class Wizard(models.TransientModel):
+    _name = "x.wizard"
+    name = fields.Char(tracking=True)
+"#,
+        )
+        .unwrap();
+        let scan = |version| {
+            OGHCollectorAnalyzer::new(&version)
+                .analyze_module_source(&dir)
+                .unwrap()
+                .models
+                .into_iter()
+                .filter_map(|m| m.attrs?.get("tracking_without_thread").cloned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            scan(180),
+            vec![serde_json::json!({"file":"doc.py","line":3,"fields":["state","ref"]})]
+        );
+        assert!(scan(120).is_empty());
+        let extension = dir.join("extra.py");
+        fs::write(&extension, "class Broken(").unwrap();
+        assert!(scan(180).is_empty());
+        fs::write(extension, "class Ext(models.Model):\n    _name = 'x.doc'\n    _inherit = ['x.doc', 'mail.thread']").unwrap();
+        assert!(scan(180).is_empty());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     // Exercises the full runtime seam: analyze_module_source -> PyO3-embedded
